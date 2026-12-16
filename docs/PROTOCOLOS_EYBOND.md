@@ -60,7 +60,10 @@ Lo poco que sabemos:
   Modbus o respuestas propietarias) en bloques `04 03 <n>`.
 
 **Trabajo F2:** capturar flujos largos, separar frames por `04 03`, correlacionar
-valores con la pantalla/app variando carga y PV, y documentar el mapa.
+valores con la pantalla/app variando carga y PV, y documentar el mapa. La
+exploración se hace con scripts Python desechables en `lab/`; el parser final
+se implementa en Rust (`crates/adapters/eybond`) con fixtures de las tramas
+reales en `tests/fixtures/`.
 
 ## Estrategias del hub
 

@@ -1,11 +1,11 @@
-# Arquitectura
+# Arquitectura (Rust)
 
 ## Vista general
 
 ```
                  VLAN pública (10.10.0.0/23)                     VLAN privada (10.128.197.0/24)
 ┌──────────────────────────────┐   dst-nat estrecho   ┌──────────────────────────────────────┐
-│ Inversor MUST + dongle       │   (solo 18899/38899) │  inversor_hub (Docker)               │
+│ Inversor MUST + dongle       │   (solo 18899/38899) │  inversor_hub (binario Rust / Docker) │
 │ EyBond WFBLE 10.10.0.14      │ ───────────────────▶ │                                      │
 │  TCP saliente :18899, :38899 │                      │  ┌────────────┐   ┌────────────────┐ │
 └──────────────────────────────┘                      │  │ adapters/  │──▶│ núcleo         │ │
@@ -23,21 +23,34 @@
                                                                     Home Assistant / MQTT
 ```
 
+## Crates
+
+| Crate | Responsabilidad | Dependencias clave |
+|-------|-----------------|--------------------|
+| `core` | Modelo canónico (`Measurement`, métricas), `trait Adapter`, `trait Transport`, config, almacenamiento, eventos. | `serde`, `serde_json`, `thiserror`, `tracing`, `sqlx`/`rusqlite`, `chrono` |
+| `transport` | Implementaciones de transporte reutilizables: relay TCP, cliente TCP, serial, MQTT. | `tokio`, `tokio-serial`, `rumqttc`, `bytes` |
+| `adapters/eybond` | Protocolo EyBond: línea AT + frames binarios; modo relay y modo servidor local. | `bytes`, `nom` o `binrw`, `tokio` |
+| `adapters/pi30` | Comandos ASCII PI30/PI18 (Axpert/MUST/PowMr). | `tokio-serial` |
+| `adapters/modbus-rtu` | Modbus RTU/TCP + mapas de registros por marca/modelo. | `tokio-modbus`, `serde` |
+| `hub` | Binario: arranca transportes+adaptadores, escribe en almacén, sirve API/WS, publica MQTT. | `axum`, `tokio`, `tower-http` |
+| `apps/capture` | Utilidad CLI de captura a JSONL. | `tokio`, `serde_json` |
+
 ## Componentes
 
 1. **Transportes** (cómo llegan los bytes)
    - `tcp-relay`: acepta conexión entrante del dongle (modo nube+local) o
      actúa de servidor final (modo local puro).
    - `tcp-client`: conexión saliente a un logger/convertidor (p. ej. Solarman V5).
-   - `serial`: RS485/USB (`/dev/ttyUSB0`) con `pyserial`.
+   - `serial`: RS485/USB (`/dev/ttyUSB0`) con `tokio-serial`.
    - `modbus`: Modbus RTU sobre serial o Modbus TCP.
    - `mqtt`: suscripción a temas de gateways propios.
    - `http-poll`: polling de APIs de nube (Victron VRM, Growatt, etc.).
 
 2. **Adaptadores de protocolo** (cómo se interpretan)
-   - Reciben bytes/muestras del transporte y emiten `Measurement`.
+   - Reciben bytes/muestras del transporte y emiten `Measurement` por un canal
+     `tokio::sync::mpsc`.
    - Declaran capacidades: `read`, `control`, `modelos_soportados`.
-   - Un adaptador no conoce el resto del sistema: solo el contrato `base.py`.
+   - Un adaptador no conoce el resto del sistema: solo el trait de `core`.
 
 3. **Núcleo**
    - **Normalizador**: traduce a modelo canónico + guarda crudo.
@@ -137,10 +150,14 @@ agregados horarios permanentes.
 
 ## Despliegue
 
-- Docker Compose en el host actual (`MoRT-Laptop`, Debian 13) para desarrollo;
-  en producción, mismo compose en un mini-PC/Raspberry/Orange Pi de la VLAN
-  privada.
-- Un único contenedor `hub` puede hacer de todo en el MVP; los adaptadores que
-  requieran hardware (serial) irán como contenedores/servicios separados.
+- Docker multietapa: compilación en `rust:1.85` y runtime mínimo
+  (`gcr.io/distroless/cc-debian12` o `debian:bookworm-slim`, o binario `musl`
+  estático sobre `scratch`).
+- Desarrollo en el host actual (`MoRT-Laptop`, Debian 13, rustc 1.85.1); en
+  producción, el mismo binario/compose en un mini-PC/Raspberry/Orange Pi de la
+  VLAN privada (ver `docs/DESARROLLO_RUST.md` para cross-compile ARM).
+- Un único proceso `hub` hace de todo en el MVP; los adaptadores que requieran
+  hardware (serial) pueden ir como proceso/contenedor separado compartiendo BD
+  o API interna.
 - Reverse proxy opcional en la red externa `carta_edge` (Caddy ya existente)
   para publicar el dashboard en un subdominio con autenticación.

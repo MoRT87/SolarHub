@@ -1,9 +1,9 @@
 # inversor_hub
 
-Plan y documentación para un **servicio local de telemetría solar multi-marca**:
-recibir, normalizar, almacenar y exponer los datos del inversor MUST actual
-(dongle EyBond WFBLE) y, más adelante, de otros inversores/marcas mediante
-adaptadores enchufables.
+Plan y documentación para un **servicio local de telemetría solar multi-marca**
+escrito en **Rust**: recibe, normaliza, almacena y expone los datos del inversor
+MUST actual (dongle EyBond WFBLE) y, más adelante, de otros inversores/marcas
+mediante adaptadores enchufables.
 
 > Estado: **solo plan**. No hay código todavía. Este repo nace de la
 > investigación hecha sobre el inversor MUST el 2026-12-16 (ver
@@ -15,16 +15,19 @@ adaptadores enchufables.
   nube del fabricante** (o conviviendo con ella).
 - Arquitectura **local-first**: el dato se captura en casa, se guarda y se
   publica; la nube es opcional.
-- Añadir marcas/modelos nuevos como **plugins** sin tocar el núcleo.
+- Añadir marcas/modelos nuevos como **adaptadores** sin tocar el núcleo.
 - No romper la segmentación actual del MikroTik (VLAN privada / VLAN pública /
   hotspot).
+- Un único binario Rust de bajo consumo para el servicio (relay + almacén + API
+  + MQTT), desplegable en Docker o en un mini-PC/RPi.
 
 ## Documentos
 
 | Documento | Contenido |
 |-----------|-----------|
 | [`PLAN.md`](PLAN.md) | Plan de implementación por fases, entregables y criterios de aceptación. |
-| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Componentes, flujo de datos, modelo canónico, API, almacenamiento. |
+| [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Componentes, crates, flujo de datos, modelo canónico, API, almacenamiento. |
+| [`docs/DESARROLLO_RUST.md`](docs/DESARROLLO_RUST.md) | Workspace Cargo, crates, convenciones, comandos y Dockerfile. |
 | [`docs/INVERSOR_MUST.md`](docs/INVERSOR_MUST.md) | Ficha del inversor y dongle actual, datos medidos y comandos AT verificados. |
 | [`docs/PROTOCOLOS_EYBOND.md`](docs/PROTOCOLOS_EYBOND.md) | Protocolo EyBond: transporte TCP, AT, tramas binarias, BLE. |
 | [`docs/OTRAS_MARCAS.md`](docs/OTRAS_MARCAS.md) | Cómo se integran otras marcas (Modbus RTU/TCP, PI30/PI18, nubes…). |

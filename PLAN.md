@@ -1,8 +1,8 @@
 # Plan de implementación
 
-Objetivo: servicio local que recibe la telemetría del MUST actual, la guarda y
-la publica (API + dashboard + MQTT), con arquitectura de adaptadores para sumar
-otras marcas.
+Objetivo: servicio local escrito en **Rust** que recibe la telemetría del MUST
+actual, la guarda y la publica (API + dashboard + MQTT), con arquitectura de
+adaptadores para sumar otras marcas.
 
 ## Principios
 
@@ -12,26 +12,31 @@ otras marcas.
    decodificamos, luego sustituimos.
 3. **Estrecho en red**: solo se abre lo imprescindible en el MikroTik y no se
    expone la VLAN privada.
-4. **Un adaptador = un fichero/plugin**: el núcleo no conoce marcas.
+4. **Un adaptador = un módulo/crate**: el núcleo no conoce marcas.
 5. **Datos crudos siempre**: guardar las tramas originales (hex) además de los
    valores interpretados; así se puede re-decodificar sin volver a capturar.
+6. **Rust para el producto, Python solo como laboratorio desechable** para
+   ingeniería inversa del protocolo (scripts fuera del repo; los fixtures que
+   produzcan sí entran en `tests/`).
 
 ## Fases
 
-### F0 — Esqueleto y captura reproducible (≈ 0,5 día)
+### F0 — Workspace Cargo, esqueleto y captura reproducible (≈ 1 día)
 
-- Estructura de repo y `docker-compose.yml` (servicio + BD + Caddy/reverse
-  proxy opcional).
-- Herramienta `capture` que escucha en un puerto y vuelca a JSONL: timestamp,
-  dirección, longitudes y hex.
+- Workspace Cargo (`crates/hub`, `crates/core`, `crates/transport`,
+  `crates/adapters/*`, `apps/capture`), ver `docs/DESARROLLO_RUST.md`.
+- `docker-compose.yml` con build multi-stage y healthcheck.
+- Utilidad `capture` (Rust) que escucha en un puerto y vuelca a JSONL:
+  timestamp, dirección, longitudes y hex.
 - (Se hizo ya un prototipo desechable en `/tmp` durante la investigación; se
   rehará limpio y versionado.)
 
-**Aceptación**: `docker compose up` levanta el capturador y escribe JSONL.
+**Aceptación**: `cargo build --workspace` y `docker compose up` levantan el
+capturador y escriben JSONL.
 
 ### F1 — Relay transparente EyBond (≈ 1–2 días)  ← primer hito real
 
-- Servicio TCP en `0.0.0.0:18899` (y `38899`) que:
+- Servicio TCP en `0.0.0.0:18899` (y `38899`) con `tokio` que:
   1. acepta la conexión del dongle,
   2. abre conexión al servidor real de EyBond,
   3. reenvía bytes en ambos sentidos sin modificarlos,
@@ -49,15 +54,17 @@ funcionando y se obtienen tramas guardadas cada ~1–5 min.
 `restart: unless-stopped`, healthcheck y, opcionalmente, un "passthrough sin
 log" si falla el parser.
 
-### F2 — Decodificación del protocolo EyBond (≈ 2–5 días, iterativo)
+### F2 — Decodificación del protocolo EyBond (≈ 2–6 días, iterativo)
 
 - Separar capas del flujo: canal AT (texto) y frames binarios
   (`04 03 <...>`, acks de 8 bytes, bloques de ~69 bytes).
-- Correlacionar bloques con valores reales (app SmartValue / pantalla del
-  inversor) variando carga/PV para identificar campos.
+- **Laboratorio en Python** (fuera del repo) para explorar y correlacionar
+  bloques con valores reales (app SmartValue / pantalla del inversor) variando
+  carga/PV. Convertir hallazgos en **fixtures** de bytes en `tests/fixtures/`.
+- Implementar el parser en Rust (`crates/adapters/eybond`) con tests sobre los
+  fixtures y salida al modelo canónico.
 - Documentar framing, longitudes, checksum (si lo hay) y mapa de registros en
   `docs/PROTOCOLOS_EYBOND.md`.
-- Implementar `adapters/eybond/` con salida al modelo canónico.
 
 **Aceptación**: `pv_power`, `battery_voltage`, `battery_soc`, `load_power`,
 `grid_power`, `mode` y totales de energía coinciden con la app (±1 unidad).
@@ -68,11 +75,14 @@ RS485/USB con un adaptador USB-RS485 (F5), que es protocolo conocido
 
 ### F3 — Núcleo: normalización, almacenamiento y API (≈ 1–2 días)
 
-- Modelo canónico + SQLite (WAL) para MVP; opción TimescaleDB/Postgres después.
-- API REST: dispositivos, último valor, series temporales, estado del relay.
-- WebSocket/SSE para tiempo real.
-- MQTT opcional con autodescubrimiento Home Assistant.
-- Dashboard web mínimo (PWA, responsive para el móvil).
+- Modelo canónico (`serde`) + SQLite (WAL) con `sqlx` (o `rusqlite`) para MVP;
+  opción TimescaleDB/Postgres después.
+- API REST con `axum`: dispositivos, último valor, series temporales, estado
+  del relay.
+- WebSocket/SSE para tiempo real (`axum` + `tokio-tungstenite`).
+- MQTT opcional con autodescubrimiento Home Assistant (`rumqttc`).
+- Dashboard web mínimo (PWA, responsive para el móvil; HTML/JS, servido por el
+  propio binario o por Caddy).
 
 **Aceptación**: ver gráfica de 24 h y último valor en el móvil desde la LAN;
 datos consultables por API con token.
@@ -89,9 +99,9 @@ datos consultables por API con token.
 
 ### F5 — Segundo adaptador / multi-marca (≈ 2–3 días)
 
-- Interfaz formal de adaptadores (`Adapters` en `docs/OTRAS_MARCAS.md`).
-- Primer adaptador adicional: **Modbus RS485** (USB-RS485 en un host cerca del
-  inversor o ESP32/WiFi-serial) con mapa de registros por modelo:
+- `trait Adapter` formal en `crates/core` y registro de adaptadores.
+- Primer adaptador adicional: **Modbus RS485** (`tokio-serial` +
+  `tokio-modbus`) con mapa de registros por modelo:
   - MUST / Axpert / PowMr: PI30/PI18 por RS485/USB.
   - Deye/Sunsynk, Growatt, Solis: Modbus RTU.
   - Victron: Modbus TCP / MQTT / VRM.
@@ -111,9 +121,9 @@ dashboard.
 
 | Fase | Esfuerzo | Bloqueante |
 |------|----------|-----------|
-| F0 | 0,5 d | — |
+| F0 | 1 d | — |
 | F1 | 1–2 d | acceso al MikroTik |
-| F2 | 2–5 d | F1 + app/pantalla para correlacionar |
+| F2 | 2–6 d | F1 + app/pantalla para correlacionar |
 | F3 | 1–2 d | F2 (o datos sintéticos) |
 | F4 | 1–2 d | F2 |
 | F5 | 2–3 d | hardware USB-RS485 (opcional) |
@@ -125,30 +135,36 @@ dashboard.
 inversor_hub/
 ├── README.md
 ├── PLAN.md
+├── Cargo.toml               # workspace
+├── rust-toolchain.toml
 ├── docker-compose.yml
+├── Dockerfile               # multi-stage -> binario estático/distroless
 ├── .env.example
 ├── docs/
+├── crates/
+│   ├── core/                # modelo canónico, storage, trait Adapter, config
+│   ├── transport/           # tcp-relay, tcp-client, serial, mqtt
+│   ├── adapters/
+│   │   ├── eybond/          # relay/servidor EyBond (MUST actual)
+│   │   ├── pi30/            # Axpert/MUST/PowMr
+│   │   └── modbus-rtu/      # RS485 genérico + mapas por marca
+│   └── hub/                 # binario: ingest + API + WS + MQTT
 ├── apps/
-│   ├── hub/                 # núcleo: ingest, normaliza, almacena, API/UI
 │   └── capture/             # utilidad de captura JSONL
-├── adapters/
-│   ├── base.py              # interfaz común
-│   ├── eybond/              # relay/servidor EyBond (MUST actual)
-│   ├── modbus_rtu/          # RS485 genérico + mapas por marca
-│   ├── pi30/                # Axpert/MUST/PowMr
-│   └── ...
 ├── deploy/
 │   └── mikrotik/            # reglas .rsc versionadas
-└── tests/
+├── tests/fixtures/          # tramas reales en hex para tests del parser
+└── lab/                     # (gitignored) scripts Python desechables de análisis
 ```
 
 ## Riesgos y mitigaciones
 
 | Riesgo | Impacto | Mitigación |
 |--------|---------|------------|
-| Protocolo binario EyBond sin documentar | Alto | Relay + log crudo desde el día 1; plan B RS485; comunidad HA (`ha-eybond-local`) como referencia. |
+| Protocolo binario EyBond sin documentar | Alto | Relay + log crudo desde el día 1; laboratorio Python para F2; plan B RS485; comunidad HA (`ha-eybond-local`) como referencia. |
 | El relay cae y deja al dongle sin nube | Medio | `restart: unless-stopped`, healthcheck, watchdog; modo passthrough mínimo. |
 | Reglas MikroTik mal puestas exponen la VLAN privada | Alto | Reglas por IP/puerto concretos, con comentario y rollback documentado; alternativa a medio plazo: VLAN IoT dedicada. |
 | Dongle WiFi 2,4 GHz / reinicio cada 24 h | Bajo | Ya asumido por el firmware; el servicio debe tolerar reconexiones. |
 | Cambios de EyBond en el servidor | Medio | Modo local puro (F4) elimina la dependencia. |
 | Datos de la app no coinciden con el frame | Medio | Guardar crudos y calibrar contrastando con pantalla y app. |
+| Curva de Rust / tiempos de compilación | Bajo | Toolchain ya instalada; workspace dividido para compilar por partes; Python solo para explorar. |

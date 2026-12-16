@@ -10,7 +10,14 @@ captures/
 *.jsonl
 *.pcap
 
-# python
+# laboratorio Python desechable (no es producto)
+lab/
+
+# rust
+target/
+**/*.rs.bk
+
+# python (por si queda algo de lab)
 __pycache__/
 *.pyc
 .venv/

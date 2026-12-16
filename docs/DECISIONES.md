@@ -18,8 +18,8 @@ reenvíe, y más tarde un servidor EyBond local completo (modo sin nube).
 ## ADR-002 — Adaptadores enchufables por marca
 
 **Decisión:** el núcleo solo conoce un modelo canónico y el contrato
-`Adapter`/transporte. Cada marca/protocolo es un adaptador aislado con fixtures
-de pruebas.
+`Adapter`/transporte. Cada marca/protocolo es un crate de adaptador aislado con
+fixtures de pruebas.
 
 **Motivo:** permite añadir Modbus, PI30, Solarman, MQTT, etc. sin tocar BD/API.
 
@@ -55,3 +55,32 @@ seguir probando SmartESS/DESSMonitor.
 
 **Evidencia:** `AT+DTUTYPE:WFBLE.DTU.Module-x02`; ficha EyBond del módulo
 ("Value Cloud"); manuales de EyBond apuntan a `valueclouds.com`.
+
+## ADR-007 — Rust como lenguaje del servicio; Python solo como laboratorio
+
+**Decisión:** todo el producto (relay, parser, núcleo, adaptadores, API, MQTT,
+capturador) se escribe en **Rust** (workspace Cargo, `tokio`). Python queda
+restringido a scripts desechables en `lab/` (ignorada por git) para explorar el
+protocolo EyBond en F2; los hallazgos se convierten en fixtures y tests Rust.
+
+**Motivos:**
+- Binario único estático y bajo consumo (5–20 MB RAM) para mini-PC/RPi.
+- Concurrencia segura con `tokio` para relay TCP, timeouts, reconexiones, MQTT.
+- Parseo binario explícito y tipado (`bytes`/`nom`/`binrw`) + `serde`.
+- `trait Adapter` obliga a implementar el contrato completo al añadir marcas.
+- Despliegue reproducible: Docker multi-stage → imagen distroless/scratch.
+- Toolchain ya disponible en el host (rustc/cargo 1.85.1).
+
+**Contras asumidos:**
+- Iteración más lenta que Python en ingeniería inversa → mitigado con `lab/`.
+- Menos librerías de inversores listas (las de referencia son Python).
+- Compilación más lenta y cross-compile ARM con algo más de configuración.
+
+**Alternativas descartadas:**
+- Todo Python: más rápido de prototipar, pero más consumo, más dependencias y
+  despliegue menos limpio para un servicio 24/7.
+- Todo Go: válido y conocido (MikroDash), pero se prefiere Rust por parseo
+  binario más estricto y ausencia de GC; no se descarta si el equipo cambia de
+  criterio.
+- Híbrido Python-servicio + Rust-parser: dos runtimes que mantener; se descarta
+  mantener dos lenguajes en producción.
