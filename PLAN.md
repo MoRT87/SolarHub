@@ -1,0 +1,154 @@
+# Plan de implementación
+
+Objetivo: servicio local que recibe la telemetría del MUST actual, la guarda y
+la publica (API + dashboard + MQTT), con arquitectura de adaptadores para sumar
+otras marcas.
+
+## Principios
+
+1. **Local-first**: si EyBond/SmartValue deja de funcionar o cambia, seguimos
+   teniendo los datos en casa.
+2. **No destructivo**: primero observamos (relay transparente), luego
+   decodificamos, luego sustituimos.
+3. **Estrecho en red**: solo se abre lo imprescindible en el MikroTik y no se
+   expone la VLAN privada.
+4. **Un adaptador = un fichero/plugin**: el núcleo no conoce marcas.
+5. **Datos crudos siempre**: guardar las tramas originales (hex) además de los
+   valores interpretados; así se puede re-decodificar sin volver a capturar.
+
+## Fases
+
+### F0 — Esqueleto y captura reproducible (≈ 0,5 día)
+
+- Estructura de repo y `docker-compose.yml` (servicio + BD + Caddy/reverse
+  proxy opcional).
+- Herramienta `capture` que escucha en un puerto y vuelca a JSONL: timestamp,
+  dirección, longitudes y hex.
+- (Se hizo ya un prototipo desechable en `/tmp` durante la investigación; se
+  rehará limpio y versionado.)
+
+**Aceptación**: `docker compose up` levanta el capturador y escribe JSONL.
+
+### F1 — Relay transparente EyBond (≈ 1–2 días)  ← primer hito real
+
+- Servicio TCP en `0.0.0.0:18899` (y `38899`) que:
+  1. acepta la conexión del dongle,
+  2. abre conexión al servidor real de EyBond,
+  3. reenvía bytes en ambos sentidos sin modificarlos,
+  4. parsea una copia del flujo y guarda las tramas (AT + binarias) en JSONL/SQLite.
+- Reglas de red en el MikroTik (ver `docs/RED_Y_SEGURIDAD.md`):
+  `dst-nat` de `47.83.156.159:18899` y `8.218.123.48:38899` al host del
+  servicio + `accept` bidireccional estrecho entre `10.10.0.14` y el servicio.
+- Verificar que el dongle reconecta solo y que SmartValue sigue viendo el
+  inversor (el relay no rompe la app).
+
+**Aceptación**: durante 24 h el flujo pasa por el relay, la app oficial sigue
+funcionando y se obtienen tramas guardadas cada ~1–5 min.
+
+**Riesgo**: si el servicio cae, el dongle pierde conexión. Mitigación:
+`restart: unless-stopped`, healthcheck y, opcionalmente, un "passthrough sin
+log" si falla el parser.
+
+### F2 — Decodificación del protocolo EyBond (≈ 2–5 días, iterativo)
+
+- Separar capas del flujo: canal AT (texto) y frames binarios
+  (`04 03 <...>`, acks de 8 bytes, bloques de ~69 bytes).
+- Correlacionar bloques con valores reales (app SmartValue / pantalla del
+  inversor) variando carga/PV para identificar campos.
+- Documentar framing, longitudes, checksum (si lo hay) y mapa de registros en
+  `docs/PROTOCOLOS_EYBOND.md`.
+- Implementar `adapters/eybond/` con salida al modelo canónico.
+
+**Aceptación**: `pv_power`, `battery_voltage`, `battery_soc`, `load_power`,
+`grid_power`, `mode` y totales de energía coinciden con la app (±1 unidad).
+
+**Plan B** si la decodificación se atasca: leer el inversor por su puerto
+RS485/USB con un adaptador USB-RS485 (F5), que es protocolo conocido
+(Modbus/PI30).
+
+### F3 — Núcleo: normalización, almacenamiento y API (≈ 1–2 días)
+
+- Modelo canónico + SQLite (WAL) para MVP; opción TimescaleDB/Postgres después.
+- API REST: dispositivos, último valor, series temporales, estado del relay.
+- WebSocket/SSE para tiempo real.
+- MQTT opcional con autodescubrimiento Home Assistant.
+- Dashboard web mínimo (PWA, responsive para el móvil).
+
+**Aceptación**: ver gráfica de 24 h y último valor en el móvil desde la LAN;
+datos consultables por API con token.
+
+### F4 — Modo local puro (≈ 1–2 días, opcional)
+
+- Una vez entendido el protocolo, el servicio puede hacer de **servidor EyBond
+  falso** y atender al dongle sin internet (responder los AT que ya conocemos:
+  `DTUPN?`, `ATVER?`, `FWVER?`, `WFSS?`, `BTSSS?`, `CLDSRVHOST1?`, `SYST=`,
+  `UART?`, `ENUPMODE?`, `LEDCTR=` y los acks binarios).
+- Conmutar entre `relay` (nube + local) y `local` (solo local) por configuración.
+
+**Aceptación**: con la WAN cortada, el inversor sigue reportando al servicio.
+
+### F5 — Segundo adaptador / multi-marca (≈ 2–3 días)
+
+- Interfaz formal de adaptadores (`Adapters` en `docs/OTRAS_MARCAS.md`).
+- Primer adaptador adicional: **Modbus RS485** (USB-RS485 en un host cerca del
+  inversor o ESP32/WiFi-serial) con mapa de registros por modelo:
+  - MUST / Axpert / PowMr: PI30/PI18 por RS485/USB.
+  - Deye/Sunsynk, Growatt, Solis: Modbus RTU.
+  - Victron: Modbus TCP / MQTT / VRM.
+- Validar que añadir un adaptador no requiere tocar núcleo ni BD.
+
+**Aceptación**: dos dispositivos de marcas distintas conviviendo en el mismo
+dashboard.
+
+### F6 — Control, alarmas y automatización (≈ 1–2 días)
+
+- Escritura de parámetros (prioridad de salida, corriente de carga, etc.) solo
+  en adaptadores que lo soporten y con confirmación.
+- Alertas (Telegram/WhatsApp/email) por umbrales y por pérdida de datos.
+- Automatizaciones básicas (excedente PV → carga, etc.).
+
+## Reparto estimado
+
+| Fase | Esfuerzo | Bloqueante |
+|------|----------|-----------|
+| F0 | 0,5 d | — |
+| F1 | 1–2 d | acceso al MikroTik |
+| F2 | 2–5 d | F1 + app/pantalla para correlacionar |
+| F3 | 1–2 d | F2 (o datos sintéticos) |
+| F4 | 1–2 d | F2 |
+| F5 | 2–3 d | hardware USB-RS485 (opcional) |
+| F6 | 1–2 d | F5 |
+
+## Estructura de repo propuesta
+
+```
+inversor_hub/
+├── README.md
+├── PLAN.md
+├── docker-compose.yml
+├── .env.example
+├── docs/
+├── apps/
+│   ├── hub/                 # núcleo: ingest, normaliza, almacena, API/UI
+│   └── capture/             # utilidad de captura JSONL
+├── adapters/
+│   ├── base.py              # interfaz común
+│   ├── eybond/              # relay/servidor EyBond (MUST actual)
+│   ├── modbus_rtu/          # RS485 genérico + mapas por marca
+│   ├── pi30/                # Axpert/MUST/PowMr
+│   └── ...
+├── deploy/
+│   └── mikrotik/            # reglas .rsc versionadas
+└── tests/
+```
+
+## Riesgos y mitigaciones
+
+| Riesgo | Impacto | Mitigación |
+|--------|---------|------------|
+| Protocolo binario EyBond sin documentar | Alto | Relay + log crudo desde el día 1; plan B RS485; comunidad HA (`ha-eybond-local`) como referencia. |
+| El relay cae y deja al dongle sin nube | Medio | `restart: unless-stopped`, healthcheck, watchdog; modo passthrough mínimo. |
+| Reglas MikroTik mal puestas exponen la VLAN privada | Alto | Reglas por IP/puerto concretos, con comentario y rollback documentado; alternativa a medio plazo: VLAN IoT dedicada. |
+| Dongle WiFi 2,4 GHz / reinicio cada 24 h | Bajo | Ya asumido por el firmware; el servicio debe tolerar reconexiones. |
+| Cambios de EyBond en el servidor | Medio | Modo local puro (F4) elimina la dependencia. |
+| Datos de la app no coinciden con el frame | Medio | Guardar crudos y calibrar contrastando con pantalla y app. |

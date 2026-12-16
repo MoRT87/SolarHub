@@ -1,0 +1,16 @@
+# secretos / configuración local
+.env
+*.db
+*.db-wal
+*.db-shm
+
+# capturas y datos
+data/
+captures/
+*.jsonl
+*.pcap
+
+# python
+__pycache__/
+*.pyc
+.venv/
