@@ -50,3 +50,32 @@ cp .env.example .env
 docker compose up -d
 # UI/API: http://<host>:8000
 ```
+
+## Estado
+
+- **F0** (workspace Cargo + capturador): hecho.
+- **F1** (relay TCP + sniffing AT/binario + JSONL): código hecho y probado en
+  local (`cargo test --workspace` + prueba de humo con upstream eco). Falta
+  desplegarlo y aplicar las reglas del MikroTik para la prueba de 24 h.
+- **F2+**: pendiente.
+
+## Uso en desarrollo
+
+```bash
+# tests
+cargo test --workspace
+
+# relay (lee/escribe data/raw.jsonl)
+cargo run -p inversor-hub -- --raw-log data/raw.jsonl
+
+# capturador suelto (solo escucha y vuelca)
+cargo run -p capture -- --listen 0.0.0.0:18899 --out captures/capture.jsonl
+```
+
+Opciones del relay: `--primary-listen`, `--primary-upstream`,
+`--secondary-listen`, `--secondary-upstream`, `--secondary-disable` (también
+por variables `HUB_*`, ver `.env.example`).
+
+> `rustfmt` y `clippy` no están instalados en el host (requieren
+> `sudo apt install rustfmt clippy`); los comandos de formato/lint están en
+> `docs/DESARROLLO_RUST.md`.

@@ -1,0 +1,26 @@
+name: inversor-hub
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      HUB_RAW_LOG: /data/raw.jsonl
+      HUB_PRIMARY_LISTEN: 0.0.0.0:18899
+      HUB_PRIMARY_UPSTREAM: ${HUB_PRIMARY_UPSTREAM:-iot.eybond.com:18899}
+      HUB_SECONDARY_LISTEN: 0.0.0.0:38899
+      HUB_SECONDARY_UPSTREAM: ${HUB_SECONDARY_UPSTREAM:-iot3.eybond.com:38899}
+      HUB_SECONDARY_DISABLE: ${HUB_SECONDARY_DISABLE:-false}
+      RUST_LOG: ${RUST_LOG:-info}
+    ports:
+      - "18899:18899"
+      - "38899:38899"
+    volumes:
+      - ./data:/data
+    logging: *default-logging

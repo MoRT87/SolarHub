@@ -19,6 +19,13 @@ adaptadores para sumar otras marcas.
    ingeniería inversa del protocolo (scripts fuera del repo; los fixtures que
    produzcan sí entran en `tests/`).
 
+## Estado de ejecución
+
+- ✅ **F0** — workspace Cargo, capturador, Dockerfile/compose, reglas ejemplo.
+- 🟡 **F1** — código del relay y pruebas completos; falta desplegar en el
+  MikroTik y validar 24 h con el inversor real.
+- ⬜ F2–F6.
+
 ## Fases
 
 ### F0 — Workspace Cargo, esqueleto y captura reproducible (≈ 1 día)
