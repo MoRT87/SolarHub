@@ -486,6 +486,10 @@
     backdrop-filter: blur(10px); white-space: nowrap;
   }
   .chart-tooltip strong { display: block; font-size: .86rem; }
+  .chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .9rem; margin: 0 0 .7rem; font-size: .76rem; color: var(--text-2); }
+  .chart-legend .lg { display: inline-flex; align-items: center; gap: .4rem; }
+  .chart-legend .lg i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  #chart .zero-line { stroke: var(--text-2); stroke-width: 1.6; opacity: .6; }
   .chart-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; margin-top: .9rem; }
   .stat-tile { padding: .65rem .75rem; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
   .stat-label { font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
@@ -913,6 +917,7 @@
           </div>
         </div>
         <div class="metric-tabs" id="chart-metrics"></div>
+        <div class="chart-legend hidden" id="chart-legend"></div>
         <div class="chart-wrap">
           <svg id="chart" viewBox="0 0 900 360" preserveAspectRatio="xMidYMid meet"></svg>
           <div id="chart-tooltip" class="chart-tooltip hidden"></div>
@@ -1697,11 +1702,30 @@ function renderMetrics() {
 const CHART_METRICS = [
   { id: "load", label: "Consumo", color: "#fb923c", unit: "W", get: loadPower },
   { id: "pv", label: "Solar", color: "#fbbf24", unit: "W", get: pvPower },
-  { id: "battery", label: "Batería", color: "#34d399", unit: "W", get: batteryPower },
+  {
+    id: "battery", label: "Batería", color: "#34d399", unit: "W",
+    // El inversor reporta positivo = descarga y negativo = carga.
+    // En la gráfica se invierte: arriba (positivo) = cargando, abajo = descargando.
+    get: m => { const b = batteryPower(m); return b === null ? null : -b; },
+    signed: true,
+    posColor: "#34d399", negColor: "#fb923c",
+    posLabel: "Cargando", negLabel: "Descargando",
+    posHint: "entra en la batería", negHint: "sale de la batería",
+    posStat: "Máx. carga", negStat: "Máx. descarga",
+  },
   { id: "grid", label: "Red", color: "#a78bfa", unit: "W", get: m => metricVal(m, "grid_power_w") },
   { id: "soc", label: "SOC", color: "#22c55e", unit: "%", get: m => metricVal(m, "battery_soc_pct") },
   { id: "temp", label: "Temperatura", color: "#fb7185", unit: "°C", get: m => metricVal(m, "temperature_c") },
 ];
+function fmtSignedPower(v) {
+  if (typeof v !== "number" || !isFinite(v)) return "—";
+  if (Math.abs(v) < 0.5) return "0 W";
+  const sign = v > 0 ? "+" : "-";
+  const mag = Math.abs(v);
+  return mag >= 1000
+    ? `${sign}${(mag / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} kW`
+    : `${sign}${Math.round(mag).toLocaleString("es-ES")} W`;
+}
 function renderChartChips() {
   $("chart-metrics").innerHTML = CHART_METRICS.map(c =>
     `<button class="chip ${c.id === state.chartMetric ? "active" : ""}" data-metric="${c.id}" style="--chip-color:${c.color}">
@@ -1739,6 +1763,17 @@ function renderChart() {
   });
   const svg = $("chart");
   const tooltip = $("chart-tooltip"); tooltip.classList.add("hidden");
+  const legend = $("chart-legend");
+  if (def.signed) {
+    legend.classList.remove("hidden");
+    legend.innerHTML = `
+      <span class="lg"><i style="background:${def.posColor}"></i>▲ ${def.posLabel} (${def.posHint})</span>
+      <span class="lg"><i style="background:${def.negColor}"></i>▼ ${def.negLabel} (${def.negHint})</span>
+      <span class="muted small">Línea 0: arriba ${def.posLabel.toLowerCase()}, abajo ${def.negLabel.toLowerCase()}</span>`;
+  } else {
+    legend.classList.add("hidden");
+    legend.innerHTML = "";
+  }
   if (pts.length < 2) {
     svg.innerHTML = `<text x="450" y="180" text-anchor="middle" fill="var(--muted)" font-size="13">Sin suficientes muestras para la gráfica</text>`;
     $("chart-stats").innerHTML = "";
@@ -1747,17 +1782,46 @@ function renderChart() {
   }
   const W = 900, H = 360, padL = 66, padR = 22, padT = 22, padB = 40;
   const tMin = Math.min(...pts.map(p => p.t)), tMax = Math.max(...pts.map(p => p.t));
-  let vMin = Math.min(...pts.map(p => p.v)), vMax = Math.max(...pts.map(p => p.v));
-  if (vMin === vMax) { vMin -= 1; vMax += 1; }
-  const span = vMax - vMin; vMin -= span * 0.1; vMax += span * 0.1;
+  const dataMin = Math.min(...pts.map(p => p.v)), dataMax = Math.max(...pts.map(p => p.v));
+  let vMin, vMax;
+  if (def.signed) {
+    vMin = Math.min(0, dataMin);
+    vMax = Math.max(0, dataMax);
+    if (vMin === vMax) { vMin = -1; vMax = 1; }
+    const baseSpan = vMax - vMin;
+    if (vMax > 0) vMax += baseSpan * 0.08;
+    if (vMin < 0) vMin -= baseSpan * 0.08;
+    if (vMin === 0) vMin = -baseSpan * 0.12;
+    if (vMax === 0) vMax = baseSpan * 0.12;
+  } else {
+    vMin = dataMin; vMax = dataMax;
+    if (vMin === vMax) { vMin -= 1; vMax += 1; }
+    const span = vMax - vMin; vMin -= span * 0.1; vMax += span * 0.1;
+  }
   const x = t => padL + (W - padL - padR) * (tMax === tMin ? 0.5 : (t - tMin) / (tMax - tMin));
   const y = v => padT + (H - padT - padB) * (1 - (v - vMin) / (vMax - vMin));
-  const fmtV = v => def.unit === "W" ? fmtPower(v) : `${fmtNumber(v, 1)}${def.unit === "%" ? "%" : " " + def.unit}`;
+  const fmtV = v => def.signed
+    ? fmtSignedPower(v)
+    : def.unit === "W" ? fmtPower(v) : `${fmtNumber(v, 1)}${def.unit === "%" ? "%" : " " + def.unit}`;
+  const fmtTooltip = v => def.signed
+    ? (Math.abs(v) < 1 ? "En reposo" : `${v > 0 ? def.posLabel : def.negLabel} ${fmtPower(Math.abs(v))}`)
+    : fmtV(v);
+  const zeroY = def.signed ? y(0) : null;
+  const dotColor = v => def.signed ? (v >= 0 ? def.posColor : def.negColor) : def.color;
 
   let html = `<defs><linearGradient id="chartArea" x1="0" y1="0" x2="0" y2="1">
     <stop offset="0%" stop-color="${def.color}" stop-opacity=".32"/>
     <stop offset="100%" stop-color="${def.color}" stop-opacity=".02"/>
-  </linearGradient></defs>`;
+  </linearGradient>`;
+  if (def.signed) {
+    html += `<clipPath id="chartClipPos"><rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${Math.max(0, zeroY - padT).toFixed(1)}"/></clipPath>`;
+    html += `<clipPath id="chartClipNeg"><rect x="${padL}" y="${zeroY.toFixed(1)}" width="${W - padL - padR}" height="${Math.max(0, H - padB - zeroY).toFixed(1)}"/></clipPath>`;
+  }
+  html += `</defs>`;
+  if (def.signed) {
+    html += `<rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${Math.max(0, zeroY - padT).toFixed(1)}" fill="${def.posColor}" opacity=".055"/>`;
+    html += `<rect x="${padL}" y="${zeroY.toFixed(1)}" width="${W - padL - padR}" height="${Math.max(0, H - padB - zeroY).toFixed(1)}" fill="${def.negColor}" opacity=".055"/>`;
+  }
   for (let i = 0; i <= 4; i++) {
     const v = vMin + (vMax - vMin) * i / 4;
     const yy = y(v);
@@ -1773,24 +1837,46 @@ function renderChart() {
   }
   const xy = pts.map(p => [x(p.t), y(p.v)]);
   const linePath = smoothPath(xy);
-  const areaPath = `${linePath} L${xy[xy.length - 1][0].toFixed(1)},${H - padB} L${xy[0][0].toFixed(1)},${H - padB} Z`;
-  html += `<path d="${areaPath}" fill="url(#chartArea)"/>`;
-  html += `<path class="line" d="${linePath}" stroke="${def.color}"/>`;
+  if (def.signed) {
+    const zeroArea = `${linePath} L${xy[xy.length - 1][0].toFixed(1)},${zeroY.toFixed(1)} L${xy[0][0].toFixed(1)},${zeroY.toFixed(1)} Z`;
+    html += `<path d="${zeroArea}" fill="${def.posColor}" opacity=".22" clip-path="url(#chartClipPos)"/>`;
+    html += `<path d="${zeroArea}" fill="${def.negColor}" opacity=".22" clip-path="url(#chartClipNeg)"/>`;
+    html += `<path class="line" d="${linePath}" stroke="${def.posColor}" clip-path="url(#chartClipPos)"/>`;
+    html += `<path class="line" d="${linePath}" stroke="${def.negColor}" clip-path="url(#chartClipNeg)"/>`;
+    html += `<line class="zero-line" x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}"/>`;
+  } else {
+    const areaPath = `${linePath} L${xy[xy.length - 1][0].toFixed(1)},${H - padB} L${xy[0][0].toFixed(1)},${H - padB} Z`;
+    html += `<path d="${areaPath}" fill="url(#chartArea)"/>`;
+    html += `<path class="line" d="${linePath}" stroke="${def.color}"/>`;
+  }
   if (pts.length <= 90) {
-    html += pts.map((p, i) => `<circle class="dot" cx="${xy[i][0].toFixed(1)}" cy="${xy[i][1].toFixed(1)}" r="2.8" fill="${def.color}"/>`).join("");
+    html += pts.map((p, i) => `<circle class="dot" cx="${xy[i][0].toFixed(1)}" cy="${xy[i][1].toFixed(1)}" r="2.8" fill="${dotColor(p.v)}"/>`).join("");
   }
   const last = pts[pts.length - 1];
-  html += `<circle cx="${xy[xy.length - 1][0].toFixed(1)}" cy="${xy[xy.length - 1][1].toFixed(1)}" r="5.5" fill="${def.color}" stroke="var(--surface)" stroke-width="2"/>`;
+  html += `<circle cx="${xy[xy.length - 1][0].toFixed(1)}" cy="${xy[xy.length - 1][1].toFixed(1)}" r="5.5" fill="${dotColor(last.v)}" stroke="var(--surface)" stroke-width="2"/>`;
   svg.innerHTML = html;
 
-  state.chartGeom = { pts, xy, def, W, H, padL, padR, padT, padB, tMin, tMax, vMin, vMax, x, y, fmtV };
+  state.chartGeom = { pts, xy, def, W, H, padL, padR, padT, padB, tMin, tMax, vMin, vMax, x, y, fmtTooltip, dotColor };
   const avg = pts.reduce((a, p) => a + p.v, 0) / pts.length;
-  $("chart-stats").innerHTML = [
-    ["Actual", fmtV(last.v)],
-    ["Mínimo", fmtV(Math.min(...pts.map(p => p.v)))],
-    ["Máximo", fmtV(Math.max(...pts.map(p => p.v)))],
-    ["Media", fmtV(avg)],
-  ].map(([label, value]) => `<div class="stat-tile"><div class="stat-label">${label}</div><div class="stat-value num">${escapeHtml(value)}</div></div>`).join("");
+  let stats;
+  if (def.signed) {
+    const maxPos = Math.max(0, ...pts.map(p => p.v));
+    const maxNeg = Math.max(0, ...pts.map(p => -p.v));
+    stats = [
+      ["Actual", fmtTooltip(last.v)],
+      [def.posStat, maxPos > 0 ? fmtPower(maxPos) : "—"],
+      [def.negStat, maxNeg > 0 ? fmtPower(maxNeg) : "—"],
+      ["Media", fmtSignedPower(avg)],
+    ];
+  } else {
+    stats = [
+      ["Actual", fmtV(last.v)],
+      ["Mínimo", fmtV(Math.min(...pts.map(p => p.v)))],
+      ["Máximo", fmtV(Math.max(...pts.map(p => p.v)))],
+      ["Media", fmtV(avg)],
+    ];
+  }
+  $("chart-stats").innerHTML = stats.map(([label, value]) => `<div class="stat-tile"><div class="stat-label">${label}</div><div class="stat-value num">${escapeHtml(value)}</div></div>`).join("");
 }
 $("chart").addEventListener("pointermove", ev => {
   const g = state.chartGeom; if (!g) return;
@@ -1806,7 +1892,7 @@ $("chart").addEventListener("pointermove", ev => {
   });
   const p = g.pts[best], [px, py] = g.xy[best];
   const time = new Date(p.t).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-  tip.innerHTML = `<strong>${escapeHtml(g.fmtV(p.v))}</strong><span>${escapeHtml(time)}</span>`;
+  tip.innerHTML = `<strong>${escapeHtml(g.fmtTooltip(p.v))}</strong><span>${escapeHtml(time)}</span>`;
   tip.classList.remove("hidden");
   const tipW = tip.offsetWidth, tipH = tip.offsetHeight;
   const svgX = rect.left + (px / g.W) * rect.width;
@@ -1827,7 +1913,7 @@ $("chart").addEventListener("pointermove", ev => {
   line.setAttribute("stroke-dasharray", "4 4"); line.setAttribute("class", "hover-el");
   const dot = document.createElementNS(ns, "circle");
   dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("r", "6");
-  dot.setAttribute("fill", g.def.color); dot.setAttribute("stroke", "var(--surface)"); dot.setAttribute("stroke-width", "2");
+  dot.setAttribute("fill", g.dotColor(p.v)); dot.setAttribute("stroke", "var(--surface)"); dot.setAttribute("stroke-width", "2");
   dot.setAttribute("class", "hover-el");
   svg.appendChild(line); svg.appendChild(dot);
 });
