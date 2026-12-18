@@ -18,6 +18,7 @@ solarhub-core = { path = "../core" }
 solarhub-transport = { path = "../transport" }
 serde.workspace = true
 serde_json.workspace = true
+rand = "0.8"
 tokio.workspace = true
 futures-util = "0.3"
 tracing.workspace = true

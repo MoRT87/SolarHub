@@ -3,136 +3,938 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>SolarHub</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; max-width: 960px; margin: auto; }
-  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
-  h1 { font-size: 1.4rem; margin: .5rem 0; }
-  .muted { opacity: .65; font-size: .85rem; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; margin: 1rem 0; }
-  .card { border: 1px solid #8884; border-radius: .6rem; padding: .6rem .7rem; }
-  .card .label { font-size: .75rem; opacity: .7; }
-  .card .value { font-size: 1.25rem; font-weight: 600; margin-top: .2rem; }
-  .chart { width: 100%; height: 220px; border: 1px solid #8884; border-radius: .6rem; margin: .5rem 0 1.5rem; }
-  select { padding: .3rem; font-size: 1rem; }
-  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-  td, th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #8883; }
-  .err { color: #c33; margin: .5rem 0; }
+  :root {
+    --bg: #0b1220;
+    --bg2: #0f1b31;
+    --card: rgba(20, 32, 58, .78);
+    --card-border: rgba(148, 163, 184, .16);
+    --text: #e7eefb;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --pv: #facc15;
+    --grid: #a78bfa;
+    --batt: #34d399;
+    --load: #fb923c;
+    --danger: #f87171;
+    --ok: #4ade80;
+    --shadow: 0 18px 45px rgba(0, 0, 0, .28);
+    --radius: 18px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f7fb;
+      --bg2: #e8effa;
+      --card: rgba(255, 255, 255, .86);
+      --card-border: rgba(15, 23, 42, .09);
+      --text: #0f172a;
+      --muted: #64748b;
+      --shadow: 0 14px 35px rgba(15, 23, 42, .09);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(1000px 500px at 12% -8%, rgba(56, 189, 248, .16), transparent 60%),
+      radial-gradient(900px 500px at 95% 0%, rgba(250, 204, 21, .10), transparent 60%),
+      linear-gradient(160deg, var(--bg), var(--bg2));
+    background-attachment: fixed;
+  }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  button, select, input { font: inherit; }
+  button { cursor: pointer; }
+
+  /* Login */
+  .login-screen {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 1.2rem;
+  }
+  .login-card {
+    width: min(420px, 100%);
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    backdrop-filter: blur(14px);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 1.8rem;
+  }
+  .login-card h1 { margin: 0 0 .25rem; font-size: 1.7rem; }
+  .login-card p { margin: 0 0 1.4rem; }
+  .field { display: grid; gap: .35rem; margin-bottom: .9rem; }
+  .field label { font-size: .8rem; color: var(--muted); }
+  .field input {
+    width: 100%;
+    padding: .75rem .85rem;
+    border-radius: 12px;
+    border: 1px solid var(--card-border);
+    background: rgba(15, 23, 42, .35);
+    color: var(--text);
+    outline: none;
+  }
+  @media (prefers-color-scheme: light) {
+    .field input { background: rgba(255, 255, 255, .9); }
+  }
+  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56, 189, 248, .18); }
+  .btn {
+    border: 1px solid var(--card-border);
+    background: rgba(148, 163, 184, .12);
+    color: var(--text);
+    padding: .55rem .9rem;
+    border-radius: 10px;
+    transition: .15s ease;
+  }
+  .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .btn.primary {
+    width: 100%;
+    background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+    color: #03111f;
+    border: 0;
+    font-weight: 700;
+    padding: .8rem 1rem;
+  }
+  .btn.ghost { background: transparent; }
+
+  /* Layout */
+  .app { max-width: 1240px; margin: 0 auto; padding: 1rem 1rem 2.5rem; }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .8rem;
+    padding: .7rem 0 1rem;
+  }
+  .brand { display: flex; align-items: center; gap: .7rem; }
+  .brand-logo {
+    width: 38px; height: 38px; border-radius: 12px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, #facc15, #fb923c 55%, #0ea5e9);
+    color: #071120; font-weight: 900; font-size: 1.1rem;
+    box-shadow: 0 8px 20px rgba(250, 204, 21, .25);
+  }
+  .brand h1 { font-size: 1.25rem; margin: 0; letter-spacing: -.02em; }
+  .brand .sub { font-size: .72rem; color: var(--muted); display: block; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  select#device {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: .48rem .65rem;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: .35rem;
+    border: 1px solid var(--card-border);
+    background: var(--card);
+    padding: .35rem .65rem; border-radius: 999px;
+    font-size: .78rem; color: var(--muted);
+  }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(74, 222, 128, .16); }
+  .pill.offline .dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(248, 113, 113, .16); }
+
+  .banner {
+    border: 1px solid rgba(248, 113, 113, .4);
+    background: rgba(248, 113, 113, .12);
+    color: #fecaca;
+    border-radius: 12px;
+    padding: .7rem .9rem;
+    margin: .5rem 0 1rem;
+    font-size: .9rem;
+  }
+  @media (prefers-color-scheme: light) {
+    .banner { color: #991b1b; }
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(12px);
+    padding: 1rem 1.1rem;
+  }
+  .card h3 { margin: 0 0 .7rem; font-size: .95rem; letter-spacing: .01em; }
+  .hero { padding: .9rem 1rem 1.1rem; margin-bottom: 1rem; }
+  .hero-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: end; margin-bottom: .2rem; }
+  .hero-head h2 { margin: 0; font-size: 1.15rem; }
+  .hero-head .muted { font-size: .78rem; }
+
+  /* Energy flow */
+  .flow-wrap { width: 100%; overflow: hidden; }
+  #flow { width: 100%; height: auto; display: block; max-height: 470px; }
+  #flow .node-box { fill: rgba(15, 23, 42, .55); stroke: rgba(148, 163, 184, .22); stroke-width: 1; }
+  @media (prefers-color-scheme: light) {
+    #flow .node-box { fill: rgba(255, 255, 255, .75); }
+  }
+  #flow .node-title { fill: var(--muted); font-size: 12px; font-weight: 600; }
+  #flow .node-value { fill: var(--text); font-size: 21px; font-weight: 800; }
+  #flow .node-sub { fill: var(--muted); font-size: 11px; }
+  #flow .flow-line {
+    fill: none; stroke-linecap: round; stroke-width: 3;
+    opacity: .12; stroke-dasharray: 2 10;
+  }
+  #flow .flow-line.active {
+    opacity: .95;
+    stroke-dasharray: 10 9;
+    animation: flowdash 1s linear infinite;
+  }
+  @keyframes flowdash { to { stroke-dashoffset: -19; } }
+  #flow .pv-edge { stroke: var(--pv); }
+  #flow .grid-edge { stroke: var(--grid); }
+  #flow .batt-edge { stroke: var(--batt); }
+  #flow .load-edge { stroke: var(--load); }
+  #flow .soc-track { fill: rgba(148, 163, 184, .18); }
+  #flow .soc-fill { fill: var(--batt); }
+
+  /* KPIs */
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: .7rem;
+    margin-bottom: 1rem;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: .8rem .9rem;
+    box-shadow: var(--shadow);
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi::after {
+    content: ""; position: absolute; inset: 0 auto 0 0; width: 3px;
+    background: var(--accent); opacity: .8;
+  }
+  .kpi .k-label { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kpi .k-value { font-size: 1.35rem; font-weight: 800; margin-top: .25rem; letter-spacing: -.02em; }
+  .kpi .k-sub { font-size: .75rem; color: var(--muted); margin-top: .15rem; }
+
+  /* Chart */
+  .chart-card { padding: 1rem 1.1rem 1.2rem; margin-bottom: 1rem; }
+  .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem; align-items: center; margin-bottom: .5rem; }
+  .card-head h3 { margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .chip {
+    border: 1px solid var(--card-border);
+    background: transparent;
+    color: var(--muted);
+    padding: .3rem .65rem;
+    border-radius: 999px;
+    font-size: .78rem;
+  }
+  .chip.active { color: #06111e; background: var(--chip-color, #38bdf8); border-color: transparent; font-weight: 700; }
+  .seg { display: inline-flex; border: 1px solid var(--card-border); border-radius: 10px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: .32rem .55rem; font-size: .75rem;
+  }
+  .seg button.active { background: rgba(56, 189, 248, .18); color: var(--text); font-weight: 700; }
+  #chart { width: 100%; height: auto; display: block; }
+  .chart-stats { display: flex; flex-wrap: wrap; gap: 1rem; font-size: .78rem; color: var(--muted); margin-top: .2rem; }
+  .chart-stats strong { color: var(--text); }
+  #chart .axis { stroke: rgba(148, 163, 184, .16); stroke-width: 1; }
+  #chart .axis-label { fill: var(--muted); font-size: 10px; }
+  #chart .line { fill: none; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+  #chart .dot { stroke: var(--card); stroke-width: 1.5; }
+
+  /* Bottom grid */
+  .bottom-grid { display: grid; grid-template-columns: 1.35fr .9fr; gap: 1rem; }
+  @media (max-width: 860px) { .bottom-grid { grid-template-columns: 1fr; } }
+  .alarm-list { display: grid; gap: .5rem; margin-bottom: .8rem; }
+  .alarm-item {
+    border-left: 3px solid var(--danger);
+    background: rgba(248, 113, 113, .10);
+    border-radius: 10px;
+    padding: .5rem .65rem;
+    font-size: .85rem;
+  }
+  .alarm-item.warning { border-left-color: #f59e0b; background: rgba(245, 158, 11, .10); }
+  .alarm-item .sev { font-weight: 700; text-transform: uppercase; font-size: .68rem; letter-spacing: .06em; margin-right: .3rem; }
+  .event-list { display: grid; gap: .35rem; max-height: 280px; overflow: auto; }
+  .event-row { display: flex; justify-content: space-between; gap: .6rem; font-size: .78rem; padding: .35rem 0; border-bottom: 1px solid var(--card-border); }
+  .event-row .state { font-weight: 700; }
+  .state.raised { color: var(--danger); }
+  .state.cleared { color: var(--ok); }
+  .state.triggered { color: var(--accent); }
+  .state.failed { color: #f59e0b; }
+  table.metrics { width: 100%; border-collapse: collapse; font-size: .84rem; }
+  table.metrics td, table.metrics th { text-align: left; padding: .35rem .45rem; border-bottom: 1px solid var(--card-border); }
+  table.metrics th { color: var(--muted); font-weight: 500; }
+  details.summary { margin-top: .4rem; }
+  details.summary summary { cursor: pointer; color: var(--muted); font-size: .8rem; padding: .3rem 0; }
+  .empty { color: var(--muted); font-size: .85rem; padding: .6rem 0; }
 </style>
 </head>
 <body>
-<header>
-  <h1>SolarHub</h1>
-  <div><span class="muted">Dispositivo:</span> <select id="device"></select></div>
-</header>
-<div id="err" class="err"></div>
-<div class="muted" id="status">cargando…</div>
-<div class="err" id="alarms"></div>
-<div class="cards" id="cards"></div>
-<svg class="chart" id="chart" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
-<h2>Última lectura</h2>
-<table><tbody id="metrics"></tbody></table>
+
+<div id="login" class="login-screen hidden">
+  <form class="login-card" id="login-form">
+    <div class="brand" style="margin-bottom:1rem">
+      <div class="brand-logo">☀</div>
+      <div><h1 style="margin:0;font-size:1.25rem">SolarHub</h1><span class="sub">Telemetría solar local-first</span></div>
+    </div>
+    <p class="muted" id="login-hint">Inicia sesión para ver la monitorización.</p>
+    <div id="login-fields">
+      <div class="field">
+        <label for="login-user">Usuario</label>
+        <input id="login-user" autocomplete="username" value="admin" required>
+      </div>
+      <div class="field">
+        <label for="login-pass">Contraseña</label>
+        <input id="login-pass" type="password" autocomplete="current-password" required>
+      </div>
+      <button class="btn primary" type="submit">Entrar</button>
+    </div>
+    <div id="login-error" class="banner hidden" style="margin:.8rem 0 0"></div>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">☀</div>
+      <div>
+        <h1>SolarHub</h1>
+        <span class="sub">Monitorización solar local-first</span>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="pill" id="conn"><span class="dot"></span><span id="conn-text">Conectando…</span></span>
+      <select id="device" title="Dispositivo"></select>
+      <button class="btn ghost" id="refresh" title="Actualizar ahora">↻</button>
+      <button class="btn ghost hidden" id="logout">Salir</button>
+    </div>
+  </header>
+
+  <div id="err" class="banner hidden"></div>
+
+  <section class="hero card">
+    <div class="hero-head">
+      <div>
+        <h2 id="device-name">Cargando…</h2>
+        <div id="device-meta" class="muted"></div>
+      </div>
+      <div id="last-update" class="muted"></div>
+    </div>
+    <div class="flow-wrap">
+      <svg id="flow" viewBox="0 0 800 440" preserveAspectRatio="xMidYMid meet" aria-label="Flujo de energía">
+        <defs>
+          <marker id="arrow-pv" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--pv)"/></marker>
+          <marker id="arrow-grid" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--grid)"/></marker>
+          <marker id="arrow-batt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--batt)"/></marker>
+          <marker id="arrow-load" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--load)"/></marker>
+        </defs>
+
+        <path id="e-pv" class="flow-line pv-edge" marker-end="url(#arrow-pv)" d="M220 82 C 255 112 282 132 325 160"/>
+        <path id="e-grid-in" class="flow-line grid-edge" marker-end="url(#arrow-grid)" d="M580 82 C 545 112 518 132 475 160"/>
+        <path id="e-grid-out" class="flow-line grid-edge" marker-end="url(#arrow-grid)" d="M475 160 C 518 132 545 112 580 82"/>
+        <path id="e-batt-out" class="flow-line batt-edge" marker-end="url(#arrow-batt)" d="M220 350 C 255 325 282 305 325 280"/>
+        <path id="e-batt-in" class="flow-line batt-edge" marker-end="url(#arrow-batt)" d="M325 280 C 282 305 255 325 220 350"/>
+        <path id="e-load" class="flow-line load-edge" marker-end="url(#arrow-load)" d="M475 280 C 518 305 545 325 580 350"/>
+
+        <!-- Solar -->
+        <g>
+          <rect class="node-box" x="30" y="28" width="190" height="104" rx="18"/>
+          <text class="node-title" x="125" y="52" text-anchor="middle">☀ Solar</text>
+          <text class="node-value" id="f-pv-value" x="125" y="82" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-pv-sub" x="125" y="104" text-anchor="middle">—</text>
+        </g>
+        <!-- Grid -->
+        <g>
+          <rect class="node-box" x="580" y="28" width="190" height="104" rx="18"/>
+          <text class="node-title" x="675" y="52" text-anchor="middle">⚡ Red</text>
+          <text class="node-value" id="f-grid-value" x="675" y="82" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-grid-sub" x="675" y="104" text-anchor="middle">—</text>
+        </g>
+        <!-- Inverter -->
+        <g>
+          <rect class="node-box" x="290" y="152" width="220" height="132" rx="22" style="stroke:rgba(56,189,248,.35)"/>
+          <text class="node-title" x="400" y="178" text-anchor="middle">⚙ Inversor</text>
+          <text class="node-value" id="f-inv-value" x="400" y="210" text-anchor="middle" style="font-size:19px">—</text>
+          <text class="node-sub" id="f-inv-sub" x="400" y="232" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-inv-sub2" x="400" y="250" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-inv-sub3" x="400" y="268" text-anchor="middle">—</text>
+        </g>
+        <!-- Battery -->
+        <g>
+          <rect class="node-box" x="30" y="300" width="190" height="118" rx="18"/>
+          <text class="node-title" x="125" y="324" text-anchor="middle">🔋 Batería</text>
+          <text class="node-value" id="f-batt-value" x="125" y="354" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-batt-sub" x="125" y="375" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-batt-eta" x="125" y="393" text-anchor="middle" style="fill:var(--batt);font-weight:700">—</text>
+          <rect class="soc-track" x="48" y="403" width="154" height="7" rx="4"/>
+          <rect class="soc-fill" id="f-soc-fill" x="48" y="403" width="0" height="7" rx="4"/>
+        </g>
+        <!-- Load -->
+        <g>
+          <rect class="node-box" x="580" y="308" width="190" height="104" rx="18"/>
+          <text class="node-title" x="675" y="332" text-anchor="middle">🏠 Consumo</text>
+          <text class="node-value" id="f-load-value" x="675" y="362" text-anchor="middle">—</text>
+          <text class="node-sub" id="f-load-sub" x="675" y="384" text-anchor="middle">—</text>
+        </g>
+      </svg>
+    </div>
+  </section>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="chart-card card">
+    <div class="card-head">
+      <h3>Histórico</h3>
+      <div class="chips" id="chart-metrics"></div>
+      <div class="seg" id="chart-range">
+        <button data-range="1h">1 h</button>
+        <button data-range="24h" class="active">24 h</button>
+        <button data-range="7d">7 d</button>
+        <button data-range="30d">30 d</button>
+      </div>
+    </div>
+    <svg id="chart" viewBox="0 0 760 300" preserveAspectRatio="xMidYMid meet"></svg>
+    <div class="chart-stats" id="chart-stats"></div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="card">
+      <h3>Últimas lecturas</h3>
+      <table class="metrics"><tbody id="metrics"></tbody></table>
+    </div>
+    <div class="card">
+      <h3>Alarmas y eventos</h3>
+      <div class="alarm-list" id="alarms"></div>
+      <div class="event-list" id="events"></div>
+    </div>
+  </section>
+</div>
 
 <script>
-const token = new URLSearchParams(location.search).get("token") || "";
-const qs = (extra = "") => {
+const $ = id => document.getElementById(id);
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+let auth = { enabled: false, login_available: false, authenticated: false };
+let devices = [];
+let currentDevice = null;
+let lastLatest = null;
+let lastSeries = [];
+let lastAlarms = { active: [], events: [] };
+let chartMetric = "load";
+let chartRange = "24h";
+let refreshTimer = null;
+
+const qs = (extra = {}) => {
   const p = new URLSearchParams(extra);
-  if (token) p.set("token", token);
+  if (TOKEN) p.set("token", TOKEN);
   const s = p.toString();
   return s ? "?" + s : "";
 };
-const api = (path, extra = "") => fetch(path + qs(extra)).then(r => {
-  if (!r.ok) throw new Error(path + " → HTTP " + r.status);
+async function api(path, extra = {}) {
+  const res = await fetch(path + qs(extra), { credentials: "same-origin" });
+  if (res.status === 401) {
+    showLogin();
+    throw new Error("Sesión no válida");
+  }
+  if (!res.ok) throw new Error(`${path} → HTTP ${res.status}`);
+  return res.json();
+}
+function showError(msg) {
+  const el = $("err");
+  if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+  el.textContent = msg; el.classList.remove("hidden");
+}
+function showLogin() {
+  stopRefresh();
+  $("app").classList.add("hidden");
+  $("login").classList.remove("hidden");
+  if (!auth.login_available) {
+    $("login-fields").classList.add("hidden");
+    $("login-hint").textContent = "Se requiere token de API. Abre el dashboard con ?token=... o configura SOLARHUB_AUTH_PASSWORD.";
+  } else {
+    $("login-fields").classList.remove("hidden");
+    $("login-hint").textContent = "Inicia sesión para ver la monitorización.";
+  }
+}
+async function loadAuthStatus() {
+  const r = await fetch("/api/v1/auth/status" + qs(), { credentials: "same-origin" });
+  if (!r.ok) throw new Error("No se pudo comprobar la autenticación");
   return r.json();
+}
+function startApp() {
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  if (auth.enabled && auth.login_available) $("logout").classList.remove("hidden");
+  refresh();
+  stopRefresh();
+  refreshTimer = setInterval(refresh, 10000);
+}
+function stopRefresh() {
+  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+}
+
+async function boot() {
+  try {
+    auth = await loadAuthStatus();
+    if (!auth.authenticated) { showLogin(); return; }
+    startApp();
+  } catch (e) { showLogin(); $("login-error").textContent = String(e.message || e); $("login-error").classList.remove("hidden"); }
+}
+
+$("login-form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const err = $("login-error");
+  err.classList.add("hidden");
+  try {
+    const res = await fetch("/api/v1/auth/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("login-user").value, password: $("login-pass").value }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || "Credenciales incorrectas");
+    auth = await loadAuthStatus();
+    $("login-pass").value = "";
+    startApp();
+  } catch (e) {
+    err.textContent = String(e.message || e);
+    err.classList.remove("hidden");
+  }
 });
-const $ = id => document.getElementById(id);
-const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(2)) : String(v);
-const showErr = e => { $("err").textContent = e ? String(e.message || e) : ""; };
+$("logout").addEventListener("click", async () => {
+  await fetch("/api/v1/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+  location.reload();
+});
+$("refresh").addEventListener("click", () => refresh());
+$("device").addEventListener("change", () => { currentDevice = $("device").value; refresh(); });
+$("chart-range").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-range]");
+  if (!b) return;
+  chartRange = b.dataset.range;
+  document.querySelectorAll("#chart-range button").forEach(x => x.classList.toggle("active", x === b));
+  refresh();
+});
 
-const LABELS = {
-  battery_voltage_v: "Batería (V)", battery_current_a: "Corriente batería (A)",
-  battery_power_w: "Potencia batería (W)", battery_soc_pct: "SOC (%)",
-  pv1_voltage_v: "PV1 (V)", pv1_power_w: "PV1 (W)", pv1_current_a: "PV1 (A)",
-  pv2_voltage_v: "PV2 (V)", pv2_power_w: "PV2 (W)",
-  load_power_w: "Carga (W)", load_percent: "Carga (%)",
-  inverter_power_w: "Inversor (W)", ac_output_voltage_v: "Salida (V)",
-  ac_output_frequency_hz: "Frecuencia (Hz)", grid_voltage_v: "Red (V)",
-  grid_power_w: "Potencia red (W)", temperature_c: "Temperatura (°C)",
-  inverter_mode: "Modo", energy_pv_total_kwh: "Energía PV total (kWh)",
-  energy_load_total_kwh: "Energía carga total (kWh)",
+/* ---------- formatting ---------- */
+const MODE_LABELS = {
+  off_grid: "Aislado", grid_tie: "Conectado a red", bypass: "Bypass",
+  grid_charging: "Cargando de red", power_on: "Encendido", self_test: "Autotest",
+  stop: "Parado", charge: "Cargando", line: "Línea", standby: "Espera",
+  fault: "Fallo", power_saving: "Ahorro", initialization: "Inicializando",
+  work: "Trabajando", mppt: "MPPT", absorb: "Absorción", float: "Flotación",
+  eq: "Ecualización", solar_first: "Solar primero", solar_and_utility: "Solar + Red",
+  only_solar: "Solo solar", lithium: "Litio", agm: "AGM", gel: "GEL",
+  flooded: "Inundada", sealed_lead: "Plomo sellado", user_defined: "Definida",
 };
-const PRIORITY = [
-  "inverter_mode", "battery_voltage_v", "battery_soc_pct", "battery_power_w",
-  "pv1_power_w", "load_power_w", "load_percent", "ac_output_voltage_v",
-  "ac_output_frequency_hz", "grid_voltage_v", "temperature_c",
-];
+const METRIC_LABELS = {
+  inverter_mode: "Modo", battery_voltage_v: "Tensión batería", battery_current_a: "Corriente batería",
+  battery_power_w: "Potencia batería", battery_soc_pct: "Estado de carga (SOC)",
+  pv1_voltage_v: "Tensión PV1", pv1_current_a: "Corriente PV1", pv1_power_w: "Potencia PV1",
+  pv2_voltage_v: "Tensión PV2", pv2_current_a: "Corriente PV2", pv2_power_w: "Potencia PV2",
+  pv_charger_state: "Estado cargador PV", mppt_state: "Estado MPPT", pv_charge_state: "Estado carga PV",
+  load_power_w: "Potencia carga", load_percent: "Carga", load_current_a: "Corriente carga",
+  load_apparent_power_va: "Potencia aparente carga",
+  inverter_power_w: "Potencia inversor", inverter_current_a: "Corriente inversor",
+  ac_output_voltage_v: "Tensión salida", ac_output_frequency_hz: "Frecuencia salida",
+  grid_voltage_v: "Tensión red", grid_frequency_hz: "Frecuencia red", grid_power_w: "Potencia red",
+  grid_current_a: "Corriente red", temperature_c: "Temperatura",
+  transformer_temperature_c: "Temp. transformador", energy_pv_total_kwh: "Energía PV total",
+  energy_load_total_kwh: "Energía consumo total", energy_battery_discharge_kwh: "Energía descargada",
+  energy_grid_buy_total_kwh: "Energía comprada", energy_grid_sell_total_kwh: "Energía vendida",
+  energy_grid_charge_total_kwh: "Carga desde red", float_voltage_v: "Tensión flotación",
+  absorption_voltage_v: "Tensión absorción", battery_type: "Tipo batería",
+  bms_battery_voltage_v: "Batería BMS (V)", bms_battery_current_a: "Corriente BMS",
+  bms_battery_temperature_c: "Temp. BMS", rated_power_va: "Potencia nominal",
+  energy_use_mode: "Modo de uso", grid_protect_standard: "Protección red",
+  charge_source_priority: "Prioridad carga",
+};
+const UNIT_BY_KEY = {
+  battery_voltage_v: "V", battery_current_a: "A", battery_power_w: "W", battery_soc_pct: "%",
+  pv1_voltage_v: "V", pv1_current_a: "A", pv1_power_w: "W", pv2_voltage_v: "V",
+  pv2_current_a: "A", pv2_power_w: "W", load_power_w: "W", load_percent: "%",
+  load_current_a: "A", load_apparent_power_va: "VA", inverter_power_w: "W",
+  inverter_current_a: "A", ac_output_voltage_v: "V", ac_output_frequency_hz: "Hz",
+  grid_voltage_v: "V", grid_frequency_hz: "Hz", grid_power_w: "W", grid_current_a: "A",
+  temperature_c: "°C", transformer_temperature_c: "°C", energy_pv_total_kwh: "kWh",
+  energy_load_total_kwh: "kWh", energy_battery_discharge_kwh: "kWh",
+  energy_grid_buy_total_kwh: "kWh", energy_grid_sell_total_kwh: "kWh",
+  energy_grid_charge_total_kwh: "kWh", float_voltage_v: "V", absorption_voltage_v: "V",
+  bms_battery_voltage_v: "V", bms_battery_current_a: "A", bms_battery_temperature_c: "°C",
+  rated_power_va: "VA",
+};
+function fmtNumber(v, decimals = 1) {
+  if (typeof v !== "number" || !isFinite(v)) return "—";
+  const abs = Math.abs(v);
+  if (abs >= 1000 && Math.abs(v - Math.round(v)) < 0.05) return v.toLocaleString("es-ES", { maximumFractionDigits: 0 });
+  return v.toLocaleString("es-ES", { maximumFractionDigits: decimals });
+}
+function fmtPower(w) {
+  if (typeof w !== "number" || !isFinite(w)) return "—";
+  if (Math.abs(w) >= 1000) return `${(w / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} kW`;
+  return `${Math.round(w).toLocaleString("es-ES")} W`;
+}
+function fmtMetric(key, v) {
+  if (typeof v === "string") return MODE_LABELS[v] || v;
+  if (typeof v === "boolean") return v ? "Sí" : "No";
+  if (typeof v === "number") {
+    const unit = UNIT_BY_KEY[key] || "";
+    const formatted = unit === "W" ? fmtPower(v) : `${fmtNumber(v, Math.abs(v) < 10 ? 2 : 1)}${unit ? " " + unit : ""}`;
+    return formatted.trim();
+  }
+  return String(v);
+}
+function metricVal(m, key) {
+  const v = m && m.metrics ? m.metrics[key] : undefined;
+  return typeof v === "number" && isFinite(v) ? v : null;
+}
+function metricText(m, key) {
+  const v = m && m.metrics ? m.metrics[key] : undefined;
+  return v === undefined ? null : v;
+}
+function pvPower(m) {
+  const a = metricVal(m, "pv1_power_w"); const b = metricVal(m, "pv2_power_w");
+  if (a === null && b === null) return null;
+  return (a || 0) + (b || 0);
+}
+function batteryPower(m) {
+  let p = metricVal(m, "battery_power_w");
+  if (p !== null) return p;
+  const v = metricVal(m, "battery_voltage_v"); const c = metricVal(m, "battery_current_a");
+  if (v !== null && c !== null) return v * c;
+  return null;
+}
+function loadPower(m) {
+  const l = metricVal(m, "load_power_w");
+  return l !== null ? l : metricVal(m, "ac_output_power_w");
+}
+function fmtDuration(hours) {
+  if (!isFinite(hours) || hours < 0) return "—";
+  if (hours < 1 / 60) return "< 1 min";
+  if (hours >= 100) return "> 99 h";
+  // Redondear a múltiplos de 5 min para una estimación más legible.
+  const totalMin = Math.max(5, Math.round(hours * 12) * 5);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  if (h === 0) return `${m} min`;
+  if (m === 0) return `${h} h`;
+  return `${h} h ${m} min`;
+}
+function batteryEta(m) {
+  const soc = metricVal(m, "battery_soc_pct");
+  const current = metricVal(m, "battery_current_a");
+  const voltage = metricVal(m, "battery_voltage_v");
+  let power = batteryPower(m);
+  if (power === null && current !== null && voltage !== null) power = voltage * current;
+  if (power === null) return { mode: "unknown", known: false, text: "Sin estimación", sub: "Sin potencia de batería" };
+  if (Math.abs(power) < 5) return { mode: "idle", known: true, text: "En reposo", sub: "Sin carga ni descarga" };
+  const charging = power < 0;
+  const mode = charging ? "charging" : "discharging";
+  if (soc === null) return { mode, known: false, text: "Sin estimación", sub: "Falta SOC" };
+  if (charging && soc >= 100) return { mode: "full", known: true, text: "Batería llena", sub: "100 %" };
+  if (!charging && soc <= 0) return { mode: "empty", known: true, text: "Batería vacía", sub: "0 %" };
+  const capAh = metricVal(m, "battery_capacity_ah") ?? metricVal(m, "battery_ah");
+  const capKwh = metricVal(m, "battery_capacity_kwh");
+  let capWh = null;
+  if (capKwh !== null) capWh = capKwh * 1000;
+  else if (capAh !== null && voltage !== null) capWh = capAh * voltage;
+  const fraction = charging ? (100 - soc) / 100 : soc / 100;
+  let hours = null;
+  if (capWh !== null && Math.abs(power) > 0.01) hours = (capWh * fraction) / Math.abs(power);
+  else if (capAh !== null && current !== null && Math.abs(current) > 0.01) hours = (capAh * fraction) / Math.abs(current);
+  const sub = `${charging ? "Cargando" : "Descargando"} ${fmtPower(Math.abs(power))}`;
+  if (hours === null || !isFinite(hours)) return { mode, known: false, text: "Sin estimación", sub: "Falta capacidad de batería (Ah)" };
+  return { mode, known: true, hours, text: fmtDuration(hours), sub };
+}
 
+/* ---------- data refresh ---------- */
 async function refresh() {
   try {
-    showErr("");
-    const devices = (await api("/api/v1/devices")).devices || [];
+    showError("");
+    $("conn").classList.remove("offline");
+    const d = await api("/api/v1/devices");
+    devices = d.devices || [];
     const sel = $("device");
     if (!devices.length) {
-      $("status").textContent = "Sin dispositivos todavía.";
+      sel.innerHTML = "";
+      $("device-name").textContent = "Sin dispositivos";
+      $("device-meta").textContent = "Esperando datos del inversor…";
+      $("conn").classList.add("offline");
+      $("conn-text").textContent = "Sin datos";
       return;
     }
-    const current = sel.value;
-    sel.innerHTML = devices.map(d =>
-      `<option value="${d.id}">${d.id} — ${d.brand} ${d.model}</option>`).join("");
-    if (current && devices.some(d => d.id === current)) sel.value = current;
-
-    const id = sel.value;
+    const prev = currentDevice || sel.value;
+    sel.innerHTML = devices.map(x => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.id)} · ${escapeHtml(x.brand)} ${escapeHtml(x.model)}</option>`).join("");
+    if (prev && devices.some(x => x.id === prev)) sel.value = prev;
+    currentDevice = sel.value;
+    const dev = devices.find(x => x.id === currentDevice);
+    const rangeSecs = { "1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 }[chartRange] || 86400;
+    const from = new Date(Date.now() - rangeSecs * 1000).toISOString();
     const [latest, series, alarms] = await Promise.all([
-      api(`/api/v1/devices/${encodeURIComponent(id)}/latest`),
-      api(`/api/v1/devices/${encodeURIComponent(id)}/series`, { limit: "300" }),
+      api(`/api/v1/devices/${encodeURIComponent(currentDevice)}/latest`),
+      api(`/api/v1/devices/${encodeURIComponent(currentDevice)}/series`, { from, limit: "2000" }),
       api("/api/v1/alarms"),
     ]);
-    renderLatest(latest);
-    renderChart(series.samples || []);
-    const active = (alarms.active || []).filter(a => a.device_id === id || !a.device_id);
-    $("alarms").innerHTML = active.map(a =>
-      `⚠ ${a.severity}: ${a.message} <span class="muted">(${a.rule})</span>`).join("<br>");
-    $("status").textContent = `Actualizado ${new Date().toLocaleTimeString()} · ${id}`;
-  } catch (e) { showErr(e); }
+    lastLatest = latest;
+    lastSeries = series.samples || [];
+    lastAlarms = alarms;
+    if (dev) {
+      $("device-name").textContent = `${dev.brand} ${dev.model}`;
+      $("device-meta").textContent = `${dev.id} · ${dev.adapter} · ${dev.transport}`;
+    }
+    $("last-update").textContent = `Actualizado ${new Date().toLocaleTimeString()} · ${lastSeries.length} muestras`;
+    $("conn-text").textContent = "En directo";
+    renderFlow(latest);
+    renderKpis(latest);
+    renderChart();
+    renderMetrics(latest);
+    renderAlarms(alarms);
+  } catch (e) {
+    if (String(e.message || e).includes("Sesión")) return;
+    $("conn").classList.add("offline");
+    $("conn-text").textContent = "Sin conexión";
+    showError(String(e.message || e));
+  }
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function renderLatest(m) {
-  $("cards").innerHTML = PRIORITY
-    .filter(k => m.metrics[k] !== undefined)
-    .map(k => `<div class="card"><div class="label">${LABELS[k] || k}</div>
-      <div class="value">${fmt(m.metrics[k])}</div></div>`).join("");
-  $("metrics").innerHTML = Object.entries(m.metrics).sort(([a],[b]) => a.localeCompare(b))
-    .map(([k, v]) => `<tr><th>${LABELS[k] || k}</th><td>${fmt(v)}</td><td class="muted">${k}</td></tr>`).join("");
+/* ---------- energy flow ---------- */
+function setEdge(id, active, power) {
+  const el = $(id);
+  if (!el) return;
+  el.classList.toggle("active", !!active);
+  if (active) {
+    const w = typeof power === "number" ? Math.min(6.5, 2.5 + Math.log10(1 + Math.abs(power)) / 2.2) : 3;
+    el.style.strokeWidth = w.toFixed(1);
+  }
+}
+function renderFlow(m) {
+  const pv = pvPower(m);
+  const grid = metricVal(m, "grid_power_w");
+  const batt = batteryPower(m);
+  const load = loadPower(m);
+  const soc = metricVal(m, "battery_soc_pct");
+  const mode = metricText(m, "inverter_mode");
+  const temp = metricVal(m, "temperature_c");
+  const vout = metricVal(m, "ac_output_voltage_v");
+  const freq = metricVal(m, "ac_output_frequency_hz");
+
+  // Solar
+  $("f-pv-value").textContent = pv === null ? "—" : fmtPower(pv);
+  const pvKwh = metricVal(m, "energy_pv_total_kwh");
+  $("f-pv-sub").textContent = pvKwh !== null ? `Total ${fmtNumber(pvKwh, 1)} kWh` : "Generación FV";
+  setEdge("e-pv", pv !== null && pv > 1, pv);
+
+  // Grid
+  if (grid === null) {
+    $("f-grid-value").textContent = "—";
+    $("f-grid-sub").textContent = "Sin datos de red";
+    setEdge("e-grid-in", false, 0); setEdge("e-grid-out", false, 0);
+  } else if (grid > 1) {
+    $("f-grid-value").textContent = fmtPower(grid);
+    $("f-grid-sub").textContent = "Importando de red";
+    setEdge("e-grid-in", true, grid); setEdge("e-grid-out", false, 0);
+  } else if (grid < -1) {
+    $("f-grid-value").textContent = fmtPower(-grid);
+    $("f-grid-sub").textContent = "Exportando a red";
+    setEdge("e-grid-in", false, 0); setEdge("e-grid-out", true, -grid);
+  } else {
+    $("f-grid-value").textContent = "0 W";
+    $("f-grid-sub").textContent = "Sin intercambio";
+    setEdge("e-grid-in", false, 0); setEdge("e-grid-out", false, 0);
+  }
+
+  // Battery
+  if (soc !== null) {
+    $("f-batt-value").textContent = `${fmtNumber(soc, 0)}%`;
+    $("f-soc-fill").setAttribute("width", String(Math.max(0, Math.min(154, 154 * soc / 100))));
+  } else {
+    $("f-batt-value").textContent = batt === null ? "—" : fmtPower(Math.abs(batt));
+    $("f-soc-fill").setAttribute("width", "0");
+  }
+  let battSub = "Sin datos";
+  if (batt !== null) {
+    if (batt > 1) battSub = `Descargando ${fmtPower(batt)}`;
+    else if (batt < -1) battSub = `Cargando ${fmtPower(-batt)}`;
+    else battSub = "En reposo";
+    const v = metricVal(m, "battery_voltage_v");
+    if (v !== null) battSub = `${fmtNumber(v, 1)} V · ${battSub}`;
+    setEdge("e-batt-out", batt > 1, batt);
+    setEdge("e-batt-in", batt < -1, -batt);
+  } else {
+    setEdge("e-batt-out", false, 0); setEdge("e-batt-in", false, 0);
+  }
+  $("f-batt-sub").textContent = battSub;
+  const eta = batteryEta(m);
+  $("f-batt-eta").textContent = eta.mode === "charging"
+    ? `⏳ Carga restante: ${eta.text}`
+    : eta.mode === "discharging"
+      ? `⏳ Descarga restante: ${eta.text}`
+      : eta.text;
+
+  // Load
+  $("f-load-value").textContent = load === null ? "—" : fmtPower(load);
+  const loadKwh = metricVal(m, "energy_load_total_kwh");
+  $("f-load-sub").textContent = loadKwh !== null ? `Total ${fmtNumber(loadKwh, 1)} kWh` : "Consumo de la casa";
+  setEdge("e-load", load !== null && load > 1, load);
+
+  // Inverter
+  $("f-inv-value").textContent = mode ? (MODE_LABELS[mode] || mode) : "Inversor";
+  $("f-inv-sub").textContent = load !== null ? `Carga ${fmtPower(load)}` : "—";
+  $("f-inv-sub2").textContent = temp !== null ? `Temperatura ${fmtNumber(temp, 1)} °C` : "—";
+  $("f-inv-sub3").textContent = (vout !== null ? `${fmtNumber(vout, 1)} V` : "—") + (freq !== null ? ` · ${fmtNumber(freq, 2)} Hz` : "");
 }
 
-function renderChart(samples) {
+/* ---------- KPIs ---------- */
+function kpi(label, value, sub, color) {
+  return `<div class="kpi" style="--accent:${color}">
+    <div class="k-label">${escapeHtml(label)}</div>
+    <div class="k-value">${escapeHtml(value)}</div>
+    <div class="k-sub">${escapeHtml(sub || "")}</div>
+  </div>`;
+}
+function renderKpis(m) {
+  const pv = pvPower(m), load = loadPower(m), batt = batteryPower(m), grid = metricVal(m, "grid_power_w");
+  const soc = metricVal(m, "battery_soc_pct");
+  const battV = metricVal(m, "battery_voltage_v"), battI = metricVal(m, "battery_current_a");
+  const temp = metricVal(m, "temperature_c");
+  const cards = [];
+  if (soc !== null) cards.push(kpi("Batería", `${fmtNumber(soc, 0)} %`, battV !== null ? `${fmtNumber(battV, 1)} V` : "", "var(--batt)"));
+  else if (battV !== null) cards.push(kpi("Batería", `${fmtNumber(battV, 1)} V`, "", "var(--batt)"));
+  if (pv !== null) cards.push(kpi("Solar", fmtPower(pv), "Generación FV", "var(--pv)"));
+  if (load !== null) cards.push(kpi("Consumo", fmtPower(load), metricVal(m, "load_percent") !== null ? `${fmtNumber(metricVal(m, "load_percent"), 0)} % carga` : "", "var(--load)"));
+  if (batt !== null) cards.push(kpi("Batería", fmtPower(Math.abs(batt)), batt >= 0 ? "Descargando" : "Cargando", "var(--batt)"));
+  if (grid !== null) cards.push(kpi("Red", fmtPower(Math.abs(grid)), grid >= 0 ? "Importando" : "Exportando", "var(--grid)"));
+  if (battV !== null && battI !== null) cards.push(kpi("Corriente batería", `${fmtNumber(battI, 1)} A`, "", "var(--batt)"));
+  const eta = batteryEta(m);
+  if (eta.mode === "charging" || eta.mode === "discharging") {
+    cards.push(kpi(eta.mode === "charging" ? "Carga restante" : "Descarga restante", eta.text, eta.sub, "var(--batt)"));
+  }
+  if (temp !== null) cards.push(kpi("Temperatura", `${fmtNumber(temp, 1)} °C`, "", "#fb7185"));
+  const vout = metricVal(m, "ac_output_voltage_v");
+  if (vout !== null) cards.push(kpi("Salida AC", `${fmtNumber(vout, 1)} V`, metricVal(m, "ac_output_frequency_hz") !== null ? `${fmtNumber(metricVal(m, "ac_output_frequency_hz"), 2)} Hz` : "", "var(--accent)"));
+  $("kpis").innerHTML = cards.join("") || `<div class="empty">Sin métricas todavía.</div>`;
+}
+
+/* ---------- chart ---------- */
+const CHART_METRICS = [
+  { id: "load", label: "Consumo", color: "#fb923c", unit: "W", get: loadPower },
+  { id: "pv", label: "Solar", color: "#facc15", unit: "W", get: pvPower },
+  { id: "battery", label: "Batería", color: "#34d399", unit: "W", get: batteryPower },
+  { id: "grid", label: "Red", color: "#a78bfa", unit: "W", get: m => metricVal(m, "grid_power_w") },
+  { id: "soc", label: "SOC", color: "#22c55e", unit: "%", get: m => metricVal(m, "battery_soc_pct") },
+  { id: "temp", label: "Temperatura", color: "#fb7185", unit: "°C", get: m => metricVal(m, "temperature_c") },
+];
+function renderChartChips() {
+  $("chart-metrics").innerHTML = CHART_METRICS.map(c =>
+    `<button class="chip ${c.id === chartMetric ? "active" : ""}" data-metric="${c.id}" style="--chip-color:${c.color}">${c.label}</button>`).join("");
+}
+$("chart-metrics").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-metric]");
+  if (!b) return;
+  chartMetric = b.dataset.metric;
+  renderChartChips();
+  renderChart();
+});
+function renderChart() {
+  renderChartChips();
+  const def = CHART_METRICS.find(c => c.id === chartMetric) || CHART_METRICS[0];
+  const samples = lastSeries || [];
+  const pts = [];
+  samples.forEach((s, i) => {
+    const v = def.get(s);
+    if (typeof v === "number" && isFinite(v)) pts.push({ t: Date.parse(s.ts), v, i });
+  });
   const svg = $("chart");
-  const pad = 16, W = 600, H = 220;
-  if (samples.length < 2) { svg.innerHTML = `<text x="20" y="30" font-size="12" fill="currentColor">Sin suficientes muestras</text>`; return; }
-  const series = [
-    { key: "load_power_w", color: "#e67e22" },
-    { key: "pv1_power_w", color: "#f1c40f" },
-    { key: "battery_power_w", color: "#3498db" },
-  ].map(s => ({ ...s, pts: samples.map((m, i) => ({ i, v: m.metrics[s.key] })).filter(p => typeof p.v === "number") }))
-   .filter(s => s.pts.length > 1);
-  if (!series.length) { svg.innerHTML = `<text x="20" y="30" font-size="12" fill="currentColor">Sin datos de potencia</text>`; return; }
-  let max = 1;
-  series.forEach(s => s.pts.forEach(p => { if (Math.abs(p.v) > max) max = Math.abs(p.v); }));
-  const n = samples.length;
-  const pathOf = pts => pts.map((p, idx) => {
-    const x = pad + (W - 2*pad) * (p.i / Math.max(1, n - 1));
-    const y = H - pad - (H - 2*pad) * (p.v / max);
-    return `${idx ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
-  svg.innerHTML = series.map(s =>
-    `<path d="${pathOf(s.pts)}" fill="none" stroke="${s.color}" stroke-width="2"/>`).join("") +
-    `<text x="${pad}" y="14" font-size="10" fill="currentColor">máx ${fmt(max)} W</text>`;
+  if (pts.length < 2) {
+    svg.innerHTML = `<text x="380" y="150" text-anchor="middle" fill="var(--muted)" font-size="13">Sin suficientes muestras para la gráfica</text>`;
+    $("chart-stats").innerHTML = "";
+    return;
+  }
+  const W = 760, H = 300, padL = 56, padR = 16, padT = 18, padB = 32;
+  const tMin = Math.min(...pts.map(p => p.t)), tMax = Math.max(...pts.map(p => p.t));
+  let vMin = Math.min(...pts.map(p => p.v)), vMax = Math.max(...pts.map(p => p.v));
+  if (vMin === vMax) { vMin -= 1; vMax += 1; }
+  const span = vMax - vMin; vMin -= span * 0.08; vMax += span * 0.08;
+  const x = t => padL + (W - padL - padR) * (tMax === tMin ? 0.5 : (t - tMin) / (tMax - tMin));
+  const y = v => padT + (H - padT - padB) * (1 - (v - vMin) / (vMax - vMin));
+  const fmtV = v => def.unit === "W" ? fmtPower(v) : `${fmtNumber(v, 1)}${def.unit === "%" ? "%" : " " + def.unit}`;
+  let html = `<defs><linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${def.color}" stop-opacity=".35"/>
+      <stop offset="100%" stop-color="${def.color}" stop-opacity="0"/>
+    </linearGradient></defs>`;
+  for (let i = 0; i <= 4; i++) {
+    const v = vMin + (vMax - vMin) * i / 4;
+    const yy = y(v);
+    html += `<line class="axis" x1="${padL}" y1="${yy}" x2="${W - padR}" y2="${yy}"/>`;
+    html += `<text class="axis-label" x="${padL - 8}" y="${yy + 3}" text-anchor="end">${escapeHtml(fmtV(v))}</text>`;
+  }
+  const xTicks = 4;
+  for (let i = 0; i <= xTicks; i++) {
+    const t = tMin + (tMax - tMin) * i / xTicks;
+    const xx = x(t);
+    const label = new Date(t).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    html += `<line class="axis" x1="${xx}" y1="${padT}" x2="${xx}" y2="${H - padB}"/>`;
+    html += `<text class="axis-label" x="${xx}" y="${H - 10}" text-anchor="${i === 0 ? "start" : i === xTicks ? "end" : "middle"}">${escapeHtml(label)}</text>`;
+  }
+  const linePath = pts.map((p, idx) => `${idx ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
+  const areaPath = `${linePath} L${x(pts[pts.length - 1].t).toFixed(1)},${H - padB} L${x(pts[0].t).toFixed(1)},${H - padB} Z`;
+  html += `<path d="${areaPath}" fill="url(#areaGrad)"/>`;
+  html += `<path class="line" d="${linePath}" stroke="${def.color}"/>`;
+  if (pts.length <= 80) {
+    html += pts.map(p => `<circle class="dot" cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="2.6" fill="${def.color}"><title>${escapeHtml(new Date(p.t).toLocaleString())}: ${escapeHtml(fmtV(p.v))}</title></circle>`).join("");
+  }
+  const latest = pts[pts.length - 1];
+  html += `<circle cx="${x(latest.t).toFixed(1)}" cy="${y(latest.v).toFixed(1)}" r="5" fill="${def.color}" opacity=".95"/>`;
+  svg.innerHTML = html;
+  const avg = pts.reduce((a, p) => a + p.v, 0) / pts.length;
+  $("chart-stats").innerHTML = `
+    <span>Actual: <strong>${escapeHtml(fmtV(latest.v))}</strong></span>
+    <span>Mín: <strong>${escapeHtml(fmtV(Math.min(...pts.map(p => p.v))))}</strong></span>
+    <span>Máx: <strong>${escapeHtml(fmtV(Math.max(...pts.map(p => p.v))))}</strong></span>
+    <span>Media: <strong>${escapeHtml(fmtV(avg))}</strong></span>
+    <span>Muestras: <strong>${pts.length}</strong></span>`;
 }
 
-$("device").addEventListener("change", refresh);
-refresh();
-setInterval(refresh, 10000);
+/* ---------- metrics + alarms ---------- */
+function renderMetrics(m) {
+  const entries = Object.entries(m.metrics || {});
+  const priority = ["inverter_mode", "battery_soc_pct", "battery_voltage_v", "battery_power_w", "pv1_power_w", "load_power_w", "grid_power_w", "temperature_c", "ac_output_voltage_v", "ac_output_frequency_hz"];
+  entries.sort((a, b) => {
+    const ai = priority.indexOf(a[0]); const bi = priority.indexOf(b[0]);
+    if (ai !== -1 || bi !== -1) return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi);
+    return a[0].localeCompare(b[0]);
+  });
+  if (!entries.length) { $("metrics").innerHTML = `<tr><td class="empty">Sin métricas todavía.</td></tr>`; return; }
+  $("metrics").innerHTML = entries.map(([k, v]) => {
+    const label = METRIC_LABELS[k] || k;
+    return `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(fmtMetric(k, v))}</td></tr>`;
+  }).join("");
+}
+function renderAlarms(data) {
+  const active = (data && data.active) || [];
+  $("alarms").innerHTML = active.length
+    ? active.map(a => `<div class="alarm-item ${a.severity === "warning" ? "warning" : ""}">
+        <span class="sev">${escapeHtml(a.severity || "alarm")}</span>${escapeHtml(a.message)}
+        <div class="muted" style="font-size:.72rem">${escapeHtml(a.device_id)} · ${escapeHtml(a.rule)}</div>
+      </div>`).join("")
+    : `<div class="empty">Sin alarmas activas</div>`;
+  const events = (data && data.events) || [];
+  $("events").innerHTML = events.length
+    ? events.slice(0, 20).map(e => `<div class="event-row">
+        <span><span class="state ${escapeHtml(e.state)}">${escapeHtml(e.state)}</span> · ${escapeHtml(e.rule)} · ${escapeHtml(e.device_id)}</span>
+        <span class="muted">${escapeHtml(new Date(e.ts).toLocaleString())}</span>
+      </div>`).join("")
+    : `<div class="empty">Sin eventos recientes</div>`;
+}
+
+boot();
 </script>
 </body>
 </html>

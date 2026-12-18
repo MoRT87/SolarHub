@@ -126,11 +126,18 @@ pub fn decode_qpigs(payload: &str) -> BTreeMap<String, MetricValue> {
             MetricValue::Number((v / 10.0) * (i / 10.0)),
         );
     }
+    // Convención común con MUST: corriente/potencia positiva = descarga.
     if let (Some(c), Some(d)) = (get(9), get(15)) {
         metrics.insert(
             "battery_current_a".to_string(),
-            MetricValue::Number(c - d),
+            MetricValue::Number(d - c),
         );
+        if let Some(v) = get(8) {
+            metrics.insert(
+                "battery_power_w".to_string(),
+                MetricValue::Number((v / 10.0) * (d - c)),
+            );
+        }
     }
     metrics
 }
@@ -180,7 +187,8 @@ mod tests {
         assert_eq!(metrics.get("pv1_voltage_v"), Some(&MetricValue::Number(120.0)));
         assert_eq!(metrics.get("pv1_current_a"), Some(&MetricValue::Number(5.0)));
         assert_eq!(metrics.get("pv1_power_w"), Some(&MetricValue::Number(600.0)));
-        assert_eq!(metrics.get("battery_current_a"), Some(&MetricValue::Number(5.0)));
+        assert_eq!(metrics.get("battery_current_a"), Some(&MetricValue::Number(-5.0)));
+        assert_eq!(metrics.get("battery_power_w"), Some(&MetricValue::Number(-259.5)));
     }
 
     #[test]

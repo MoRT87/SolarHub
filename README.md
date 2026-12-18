@@ -64,8 +64,33 @@ en `8000`. El contenedor corre como uid 1000 (`hub`): el directorio `data/`
 del repo ya existe con esa propiedad habitual (si tu usuario local no es 1000,
 ajusta permisos o usa un volumen con esa propiedad).
 
-Dashboard: `http://<host>:8000/` (si se define `SOLARHUB_API_TOKEN`, añadir
-`?token=<token>` o usar `Authorization: Bearer <token>` en la API).
+Dashboard: `http://<host>:8000/`. Para activar el login del dashboard define en
+`.env`:
+
+```bash
+SOLARHUB_AUTH_USER=admin
+SOLARHUB_AUTH_PASSWORD=una-contraseña-fuerte
+```
+
+Si la contraseña está vacía no se pide login (solo recomendable en red local de
+confianza). El token de API (`SOLARHUB_API_TOKEN`) sigue funcionando para
+clientes externos vía `Authorization: Bearer <token>` o `?token=<token>`.
+
+## Dashboard
+
+- **Login por sesión** (cookie `HttpOnly`) cuando se configura
+  `SOLARHUB_AUTH_PASSWORD`; botón de salida y pantalla de acceso integrada.
+- **Diagrama de flujo de energía**: Solar, Red, Batería, Inversor y Consumo con
+  flechas animadas según la dirección real de la energía, potencias, SOC,
+  modo, temperaturas, totales de energía y **tiempo restante estimado de carga
+  o descarga** (usa `battery_capacity_ah`/`battery_capacity_kwh`, SOC y
+  potencia/corriente).
+- **KPIs** de batería, solar, consumo, red, temperatura y salida AC.
+- **Gráfico histórico** interactivo con selector de métrica (consumo, solar,
+  batería, red, SOC, temperatura) y rangos 1 h / 24 h / 7 d / 30 d.
+- **Panel de alarmas** activas y eventos recientes.
+- **Tabla de todas las lecturas** con etiquetas legibles y unidades.
+- Diseño responsive con tema claro/oscuro automático.
 
 ## Modos del adaptador EyBond
 
@@ -118,7 +143,8 @@ SOLARHUB_IMAGE=solarhub:local docker compose up -d
   canónico (`data/decoded.jsonl`). Tests con sesión de ejemplo.
 - **F3 MVP**: SQLite WAL (`data/solarhub.db`), API REST
   (`/api/v1/health`, `/api/v1/devices`, `/latest`, `/series`), SSE
-  (`/api/v1/events`), token opcional y dashboard web en `/`. MQTT opcional
+  (`/api/v1/events`), login/sesión + token opcional y dashboard web renovado
+  con flujo de energía, KPIs, gráfica histórica y alarmas. MQTT opcional
   pendiente.
 - **F4**: servidor EyBond local puro (`--mode local`) con handshake AT,
   sondeo Modbus y heartbeat; probado con dongle simulado.

@@ -101,8 +101,10 @@ RS485/USB con un adaptador USB-RS485 (F5), que es protocolo conocido
   `/api/v1/devices/{id}/latest`, `/api/v1/devices/{id}/series`.
 - SSE en `/api/v1/events` para tiempo real.
 - Dashboard web mínimo en `/` (responsive, gráfica de potencias y tabla de
-  métricas, polling cada 10 s).
-- Token opcional mediante `SOLARHUB_API_TOKEN`.
+  métricas) [ampliado luego con flujo de energía, KPIs, histórico interactivo,
+  login y panel de alarmas].
+- Autenticación: login usuario/contraseña con cookie de sesión
+  (`SOLARHUB_AUTH_USER` / `SOLARHUB_AUTH_PASSWORD`) y token API opcional.
 - Pendiente: MQTT opcional con autodescubrimiento Home Assistant (`rumqttc`).
 
 **Aceptación**: ver gráfica y último valor en el móvil desde la LAN; datos

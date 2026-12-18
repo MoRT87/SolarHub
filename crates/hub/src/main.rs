@@ -64,6 +64,12 @@ struct Args {
     /// Token opcional (Bearer o ?token=) para proteger la API.
     #[arg(long, env = "SOLARHUB_API_TOKEN", default_value = "")]
     api_token: String,
+    /// Usuario del dashboard (login por sesión).
+    #[arg(long, env = "SOLARHUB_AUTH_USER", default_value = "admin")]
+    auth_user: String,
+    /// Contraseña del dashboard. Si está vacía no se pide login.
+    #[arg(long, env = "SOLARHUB_AUTH_PASSWORD", default_value = "")]
+    auth_password: String,
     /// Desactiva la API REST/dashboard.
     #[arg(long, env = "SOLARHUB_API_DISABLE", default_value_t = false)]
     api_disable: bool,
@@ -382,9 +388,21 @@ async fn main() -> anyhow::Result<()> {
             events: event_tx.clone(),
             adapters: adapters.clone(),
             alarms: alarms.clone(),
+            auth_user: args.auth_user.clone(),
+            auth_password: if args.auth_password.is_empty() {
+                None
+            } else {
+                Some(args.auth_password.clone())
+            },
+            sessions: Arc::new(std::sync::Mutex::new(HashMap::new())),
         };
         let app = api::router(state);
-        info!(listen = %args.api_listen, auth = !args.api_token.is_empty(), "API/dashboard escuchando");
+        let login = !args.auth_password.is_empty();
+        let token = !args.api_token.is_empty();
+        if !login && !token {
+            warn!("autenticación deshabilitada: define SOLARHUB_AUTH_PASSWORD o SOLARHUB_API_TOKEN");
+        }
+        info!(listen = %args.api_listen, login, api_token = token, "API/dashboard escuchando");
         tasks.push(tokio::spawn(async move {
             if let Err(e) = axum::serve(listener, app).await {
                 warn!(error = %e, "API terminó");
