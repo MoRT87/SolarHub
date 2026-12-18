@@ -150,6 +150,29 @@ fn put_num(
     }
 }
 
+fn put_num_negated(
+    metrics: &mut BTreeMap<String, MetricValue>,
+    b: &Block,
+    reg: u16,
+    key: &str,
+    divisor: f64,
+    signed: bool,
+) -> usize {
+    if let Some(raw) = b.get(reg) {
+        let mut value = raw as f64;
+        if signed && raw >= 0x8000 {
+            value = (raw as i16) as f64;
+        }
+        metrics.insert(
+            key.to_string(),
+            MetricValue::Number(-(value / divisor)),
+        );
+        1
+    } else {
+        0
+    }
+}
+
 fn put_bool(
     metrics: &mut BTreeMap<String, MetricValue>,
     b: &Block,
@@ -375,7 +398,9 @@ pub fn decode_registers(
     touched += put_num(metrics, &b, 25211, "grid_current_a", 10.0, false);
     touched += put_num(metrics, &b, 25212, "load_current_a", 10.0, false);
     touched += put_num(metrics, &b, 25213, "inverter_power_w", 1.0, true);
-    touched += put_num(metrics, &b, 25214, "grid_power_w", 1.0, true);
+    // El MUST reporta PGrid con signo negativo cuando importa de la red.
+    // Convención canónica: positivo = importación de red, negativo = exportación.
+    touched += put_num_negated(metrics, &b, 25214, "grid_power_w", 1.0, true);
     touched += put_num(metrics, &b, 25215, "load_power_w", 1.0, false);
     // Nota: el protocolo 1.4.15 documenta `load percent` en 1 %; alguna
     // integración de HA aplica /100 a otras variantes. Se deja en % entero.
@@ -544,6 +569,24 @@ mod tests {
         assert_eq!(num(&m, "energy_load_total_kwh"), Some(457.1));
         assert_eq!(num(&m, "energy_self_use_total_kwh"), Some(309.7));
         assert_eq!(num(&m, "energy_grid_charge_total_kwh"), Some(138.2));
+    }
+
+    #[test]
+    fn normaliza_signo_potencia_red() {
+        let mut metrics = BTreeMap::new();
+        let mut model = None;
+        // El inversor reporta -1252 cuando importa 1252 W de la red.
+        decode_registers(25214, &[(-1252i16) as u16], &mut metrics, &mut model);
+        assert_eq!(
+            metrics.get("grid_power_w"),
+            Some(&MetricValue::Number(1252.0))
+        );
+        // Y positivo cuando exporta: se normaliza a negativo.
+        decode_registers(25214, &[500], &mut metrics, &mut model);
+        assert_eq!(
+            metrics.get("grid_power_w"),
+            Some(&MetricValue::Number(-500.0))
+        );
     }
 
     #[test]

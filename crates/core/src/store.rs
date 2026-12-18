@@ -46,6 +46,7 @@ impl Store {
         }
         let conn = Connection::open(path)
             .with_context(|| format!("abriendo SQLite {}", path.display()))?;
+        let mut conn = conn;
         conn.execute_batch(
             r#"
             PRAGMA journal_mode = WAL;
@@ -103,6 +104,7 @@ impl Store {
             "#,
         )
         .context("inicializando esquema SQLite")?;
+        migrate(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -296,6 +298,50 @@ impl Store {
     }
 }
 
+const SCHEMA_VERSION: i64 = 2;
+
+/// Migraciones de datos/predicados almacenados entre versiones.
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version >= SCHEMA_VERSION {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    if version < 2 {
+        // Hasta la v1 el decodificador MUST guardaba grid_power_w con el signo
+        // del fabricante (negativo = importación). Normalizamos lo ya guardado
+        // a positivo = importación / negativo = exportación.
+        let rows = {
+            let mut stmt = tx.prepare("SELECT id, metrics_json FROM samples")?;
+            let mapped = stmt.query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row?);
+            }
+            out
+        };
+        for (id, json) in rows {
+            if let Ok(mut metrics) =
+                serde_json::from_str::<BTreeMap<String, MetricValue>>(&json)
+            {
+                if let Some(MetricValue::Number(v)) = metrics.get_mut("grid_power_w") {
+                    *v = -*v;
+                    let new_json = serde_json::to_string(&metrics)?;
+                    tx.execute(
+                        "UPDATE samples SET metrics_json = ?1 WHERE id = ?2",
+                        params![new_json, id],
+                    )?;
+                }
+            }
+        }
+    }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    Ok(())
+}
+
 const SAMPLE_SELECT: &str = r#"
     SELECT s.ts, s.device_id, d.brand, d.model, d.adapter, s.source, s.quality,
            s.metrics_json, r.decoder, r.hex
@@ -382,7 +428,30 @@ mod tests {
         assert_eq!(series.len(), 2);
         assert!(series[0].ts <= series[1].ts);
         assert!(store.latest("no-existe").unwrap().is_none());
+        let _ = std::fs::remove_file(&path);
+    }
 
+    #[test]
+    fn migra_signo_antiguo_de_potencia_red() {
+        let path = tmp_db("migrate");
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = Store::open(&path).unwrap();
+            let mut m = Measurement::new("inv-1", "MUST", "PV3900", "eybond", "relay");
+            m.metrics
+                .insert("grid_power_w".into(), MetricValue::Number(-1252.0));
+            store.insert_sample(&m).unwrap();
+        }
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let latest = store.latest("inv-1").unwrap().unwrap();
+        assert_eq!(
+            latest.metrics.get("grid_power_w"),
+            Some(&MetricValue::Number(1252.0))
+        );
         let _ = std::fs::remove_file(&path);
     }
 }

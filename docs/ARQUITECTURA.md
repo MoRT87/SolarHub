@@ -110,6 +110,9 @@ hacia el host del hub.
 
 - Solo se rellenan las métricas conocidas; el resto se omiten.
 - `raw` se guarda siempre (con retención) para re-decodificar sin recapturar.
+- Convención de signos: `grid_power_w > 0` = importación de red (`< 0` =
+  exportación); `battery_power_w`/`battery_current_a > 0` = descarga de
+  batería (`< 0` = carga).
 
 ## Esquema de datos (MVP SQLite)
 

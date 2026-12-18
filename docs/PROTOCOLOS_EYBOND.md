@@ -141,7 +141,7 @@ familia **PV3900**. Datos coherentes entre sí y con el tráfico capturado:
 | `25202` / `25203` | Grado de tensión AC / potencia nominal | 230/120 V; VA |
 | `25205` / `25206` / `25207` | Tensión batería / salida / red | ×0,1 V |
 | `25210` / `25211` / `25212` | Corriente inversor / red / carga | ×0,1 A |
-| `25213` / `25214` / `25215` | Potencia inversor / red / carga | W (con signo en los dos primeros) |
+| `25213` / `25214` / `25215` | Potencia inversor / red / carga | W (`25213` y `25215` con signo; ver nota de signo de `25214`) |
 | `25216` | Porcentaje de carga | Documentado en 1 % (ver nota) |
 | `25225` / `25226` | Frecuencia salida / red | ×0,01 Hz |
 | `25233`–`25235` | Temperaturas radiador AC / transformador / radiador DC | °C |
@@ -159,6 +159,11 @@ Notas y discrepancias observadas entre fuentes:
 - **Corriente BMS (`110`)**: el protocolo la marca con signo; no asumir que su
   dirección coincide con `battery_current` (`25274`). Si no cuadra con la
   potencia de batería (`25273`), confirmar con la app del BMS antes de exponerla.
+- **Signo de potencia de red (`25214`)**: el MUST reporta valores negativos
+  cuando **importa** de la red y positivos cuando **exporta**. SolarHub lo
+  normaliza a la convención canónica: `grid_power_w > 0` = importación de red,
+  `grid_power_w < 0` = exportación. Las muestras antiguas en SQLite se migran
+  automáticamente al abrir la base de datos.
 - **Límites de configuración**: algunos modelos (PV3900) admiten valores fuera
   del rango del protocolo 1.4.15 (p. ej. `200 A` de carga combinada). No
   recortar valores de solo lectura según el documento; para escritura futura,
