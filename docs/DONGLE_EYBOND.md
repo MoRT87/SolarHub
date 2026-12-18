@@ -72,9 +72,10 @@ puente TCP ↔ UART. Los CRC-16/MODBUS validan.
   (`slave=4`, `fn=3`, inicio `0x4e27`, 1 registro, CRC `0x7c23`).
 - Respuesta del dongle: `04 03 <byte_count> <datos...> <crc>`; p. ej.
   `04 03 02 ff ff 75 f4`.
-- Ver `docs/PROTOCOLOS_EYBOND.md` para las direcciones observadas y el parser
-  `solarhub_adapter_eybond::modbus`. El mapa de magnitudes por registro es el
-  trabajo pendiente de F2.
+- Ver `docs/PROTOCOLOS_EYBOND.md` para las direcciones observadas, el mapa de
+  registros MUST PV/PH18 y las referencias externas. El parser
+  `solarhub_adapter_eybond::modbus` ya valida CRC y peticiones/respuestas; el
+  decodificador de magnitudes queda como siguiente paso de F2.
 
 ## Prueba de interceptación validada
 
