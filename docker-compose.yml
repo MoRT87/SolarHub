@@ -1,4 +1,4 @@
-name: inversor-hub
+name: solarhub
 
 x-logging: &default-logging
   driver: json-file
@@ -8,15 +8,15 @@ x-logging: &default-logging
 
 services:
   hub:
-    build: .
+    image: ${SOLARHUB_IMAGE:-ghcr.io/mort87/solarhub:latest}
     restart: unless-stopped
     environment:
-      HUB_RAW_LOG: /data/raw.jsonl
-      HUB_PRIMARY_LISTEN: 0.0.0.0:18899
-      HUB_PRIMARY_UPSTREAM: ${HUB_PRIMARY_UPSTREAM:-iot.eybond.com:18899}
-      HUB_SECONDARY_LISTEN: 0.0.0.0:38899
-      HUB_SECONDARY_UPSTREAM: ${HUB_SECONDARY_UPSTREAM:-iot3.eybond.com:38899}
-      HUB_SECONDARY_DISABLE: ${HUB_SECONDARY_DISABLE:-false}
+      SOLARHUB_RAW_LOG: /data/raw.jsonl
+      SOLARHUB_PRIMARY_LISTEN: 0.0.0.0:18899
+      SOLARHUB_PRIMARY_UPSTREAM: ${SOLARHUB_PRIMARY_UPSTREAM:-iot.eybond.com:18899}
+      SOLARHUB_SECONDARY_LISTEN: 0.0.0.0:38899
+      SOLARHUB_SECONDARY_UPSTREAM: ${SOLARHUB_SECONDARY_UPSTREAM:-iot3.eybond.com:38899}
+      SOLARHUB_SECONDARY_DISABLE: ${SOLARHUB_SECONDARY_DISABLE:-false}
       RUST_LOG: ${RUST_LOG:-info}
     ports:
       - "18899:18899"

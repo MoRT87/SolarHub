@@ -106,21 +106,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
-name = "capture"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "inversor-adapter-eybond",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "cc"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -270,53 +255,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
 dependencies = [
  "cc",
-]
-
-[[package]]
-name = "inversor-adapter-eybond"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "serde",
-]
-
-[[package]]
-name = "inversor-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "serde",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "inversor-hub"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "inversor-adapter-eybond",
- "inversor-transport",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "inversor-transport"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "chrono",
- "serde",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -551,6 +489,68 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "solarhub"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "serde",
+ "serde_json",
+ "solarhub-adapter-eybond",
+ "solarhub-transport",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "solarhub-adapter-eybond"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "serde",
+]
+
+[[package]]
+name = "solarhub-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "serde",
+ "serde_json",
+ "solarhub-adapter-eybond",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "solarhub-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "serde",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "solarhub-transport"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "serde",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -1,17 +1,18 @@
 # Plan de implementación
 
-Objetivo: servicio local escrito en **Rust** que recibe la telemetría del MUST
-actual, la guarda y la publica (API + dashboard + MQTT), con arquitectura de
-adaptadores para sumar otras marcas.
+Objetivo: servicio local escrito en **Rust** que recibe la telemetría de
+inversores solares, la guarda y la publica (API + dashboard + MQTT), con
+arquitectura de adaptadores para sumar otras marcas. El primer adaptador es
+EyBond (dongle WFBLE.DTU.Module, habitual en MUST y otras marcas).
 
 ## Principios
 
-1. **Local-first**: si EyBond/SmartValue deja de funcionar o cambia, seguimos
-   teniendo los datos en casa.
+1. **Local-first**: si la nube del fabricante deja de funcionar o cambia,
+   seguimos teniendo los datos en casa.
 2. **No destructivo**: primero observamos (relay transparente), luego
    decodificamos, luego sustituimos.
-3. **Estrecho en red**: solo se abre lo imprescindible en el MikroTik y no se
-   expone la VLAN privada.
+3. **Estrecho en red**: solo se abre lo imprescindible en el router y no se
+   expone la red privada.
 4. **Un adaptador = un módulo/crate**: el núcleo no conoce marcas.
 5. **Datos crudos siempre**: guardar las tramas originales (hex) además de los
    valores interpretados; así se puede re-decodificar sin volver a capturar.
@@ -22,8 +23,8 @@ adaptadores para sumar otras marcas.
 ## Estado de ejecución
 
 - ✅ **F0** — workspace Cargo, capturador, Dockerfile/compose, reglas ejemplo.
-- 🟡 **F1** — código del relay y pruebas completos; falta desplegar en el
-  MikroTik y validar 24 h con el inversor real.
+- 🟡 **F1** — código del relay y pruebas completos; falta desplegar y validar
+  24 h con un inversor real.
 - ⬜ F2–F6.
 
 ## Fases
@@ -32,14 +33,14 @@ adaptadores para sumar otras marcas.
 
 - Workspace Cargo (`crates/hub`, `crates/core`, `crates/transport`,
   `crates/adapters/*`, `apps/capture`), ver `docs/DESARROLLO_RUST.md`.
-- `docker-compose.yml` con build multi-stage y healthcheck.
+- `docker-compose.yml` usando la imagen publicada en GHCR y build multi-stage
+  en Alpine.
 - Utilidad `capture` (Rust) que escucha en un puerto y vuelca a JSONL:
   timestamp, dirección, longitudes y hex.
-- (Se hizo ya un prototipo desechable en `/tmp` durante la investigación; se
-  rehará limpio y versionado.)
+- Los fixtures de pruebas se guardan en el repo como hex versionado.
 
 **Aceptación**: `cargo build --workspace` y `docker compose up` levantan el
-capturador y escriben JSONL.
+servicio y escriben JSONL.
 
 ### F1 — Relay transparente EyBond (≈ 1–2 días)  ← primer hito real
 
@@ -48,10 +49,11 @@ capturador y escriben JSONL.
   2. abre conexión al servidor real de EyBond,
   3. reenvía bytes en ambos sentidos sin modificarlos,
   4. parsea una copia del flujo y guarda las tramas (AT + binarias) en JSONL/SQLite.
-- Reglas de red en el MikroTik (ver `docs/RED_Y_SEGURIDAD.md`):
-  `dst-nat` de `47.83.156.159:18899` y `8.218.123.48:38899` al host del
-  servicio + `accept` bidireccional estrecho entre `10.10.0.14` y el servicio.
-- Verificar que el dongle reconecta solo y que SmartValue sigue viendo el
+- Reglas de red en el router (ver `docs/RED_Y_SEGURIDAD.md`):
+  `dst-nat` de los endpoints de EyBond (`iot.eybond.com:18899` y
+  `iot3.eybond.com:38899`) al host del servicio + `accept` bidireccional
+  estrecho entre la IP del inversor y el hub.
+- Verificar que el dongle reconecta solo y que la app oficial sigue viendo el
   inversor (el relay no rompe la app).
 
 **Aceptación**: durante 24 h el flujo pasa por el relay, la app oficial sigue
@@ -66,7 +68,7 @@ log" si falla el parser.
 - Separar capas del flujo: canal AT (texto) y frames binarios
   (`04 03 <...>`, acks de 8 bytes, bloques de ~69 bytes).
 - **Laboratorio en Python** (fuera del repo) para explorar y correlacionar
-  bloques con valores reales (app SmartValue / pantalla del inversor) variando
+  bloques con valores reales (app oficial / pantalla del inversor) variando
   carga/PV. Convertir hallazgos en **fixtures** de bytes en `tests/fixtures/`.
 - Implementar el parser en Rust (`crates/adapters/eybond`) con tests sobre los
   fixtures y salida al modelo canónico.
@@ -97,7 +99,7 @@ datos consultables por API con token.
 ### F4 — Modo local puro (≈ 1–2 días, opcional)
 
 - Una vez entendido el protocolo, el servicio puede hacer de **servidor EyBond
-  falso** y atender al dongle sin internet (responder los AT que ya conocemos:
+  falso** y atender al dongle sin internet (responder los AT conocidos:
   `DTUPN?`, `ATVER?`, `FWVER?`, `WFSS?`, `BTSSS?`, `CLDSRVHOST1?`, `SYST=`,
   `UART?`, `ENUPMODE?`, `LEDCTR=` y los acks binarios).
 - Conmutar entre `relay` (nube + local) y `local` (solo local) por configuración.
@@ -129,38 +131,39 @@ dashboard.
 | Fase | Esfuerzo | Bloqueante |
 |------|----------|-----------|
 | F0 | 1 d | — |
-| F1 | 1–2 d | acceso al MikroTik |
+| F1 | 1–2 d | entorno de red con redirección al hub |
 | F2 | 2–6 d | F1 + app/pantalla para correlacionar |
 | F3 | 1–2 d | F2 (o datos sintéticos) |
 | F4 | 1–2 d | F2 |
 | F5 | 2–3 d | hardware USB-RS485 (opcional) |
 | F6 | 1–2 d | F5 |
 
-## Estructura de repo propuesta
+## Estructura de repo
 
 ```
-inversor_hub/
+solarhub/
 ├── README.md
 ├── PLAN.md
 ├── Cargo.toml               # workspace
 ├── rust-toolchain.toml
-├── docker-compose.yml
-├── Dockerfile               # multi-stage -> binario estático/distroless
+├── docker-compose.yml       # usa ghcr.io/mort87/solarhub
+├── Dockerfile               # multi-stage Alpine -> runtime mínimo
 ├── .env.example
+├── .github/workflows/       # build y publicación en GHCR
 ├── docs/
 ├── crates/
 │   ├── core/                # modelo canónico, storage, trait Adapter, config
 │   ├── transport/           # tcp-relay, tcp-client, serial, mqtt
 │   ├── adapters/
-│   │   ├── eybond/          # relay/servidor EyBond (MUST actual)
-│   │   ├── pi30/            # Axpert/MUST/PowMr
-│   │   └── modbus-rtu/      # RS485 genérico + mapas por marca
-│   └── hub/                 # binario: ingest + API + WS + MQTT
+│   │   ├── eybond/          # relay/servidor EyBond
+│   │   ├── pi30/            # Axpert/MUST/PowMr (previsto)
+│   │   └── modbus-rtu/      # RS485 genérico + mapas por marca (previsto)
+│   └── hub/                 # binario solarhub: ingest + API + WS + MQTT
 ├── apps/
 │   └── capture/             # utilidad de captura JSONL
 ├── deploy/
-│   └── mikrotik/            # reglas .rsc versionadas
-├── tests/fixtures/          # tramas reales en hex para tests del parser
+│   └── mikrotik/            # reglas .rsc de ejemplo
+├── tests/fixtures/          # tramas en hex para tests del parser
 └── lab/                     # (gitignored) scripts Python desechables de análisis
 ```
 
@@ -168,10 +171,9 @@ inversor_hub/
 
 | Riesgo | Impacto | Mitigación |
 |--------|---------|------------|
-| Protocolo binario EyBond sin documentar | Alto | Relay + log crudo desde el día 1; laboratorio Python para F2; plan B RS485; comunidad HA (`ha-eybond-local`) como referencia. |
+| Protocolo binario EyBond sin documentar | Alto | Relay + log crudo desde el día 1; laboratorio Python para F2; plan B RS485; proyectos de la comunidad como referencia. |
 | El relay cae y deja al dongle sin nube | Medio | `restart: unless-stopped`, healthcheck, watchdog; modo passthrough mínimo. |
-| Reglas MikroTik mal puestas exponen la VLAN privada | Alto | Reglas por IP/puerto concretos, con comentario y rollback documentado; alternativa a medio plazo: VLAN IoT dedicada. |
-| Dongle WiFi 2,4 GHz / reinicio cada 24 h | Bajo | Ya asumido por el firmware; el servicio debe tolerar reconexiones. |
+| Reglas del router mal puestas exponen la VLAN privada | Alto | Reglas por IP/puerto concretos, con comentario y rollback documentado; alternativa a medio plazo: VLAN IoT dedicada. |
 | Cambios de EyBond en el servidor | Medio | Modo local puro (F4) elimina la dependencia. |
 | Datos de la app no coinciden con el frame | Medio | Guardar crudos y calibrar contrastando con pantalla y app. |
-| Curva de Rust / tiempos de compilación | Bajo | Toolchain ya instalada; workspace dividido para compilar por partes; Python solo para explorar. |
+| Curva de Rust / tiempos de compilación | Bajo | Workspace dividido para compilar por partes; Python solo para explorar. |

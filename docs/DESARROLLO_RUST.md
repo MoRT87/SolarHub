@@ -2,8 +2,7 @@
 
 ## Toolchain
 
-- `rustc` / `cargo` **1.85.1** ya instalados en `MoRT-Laptop`.
-- Fijar versión con `rust-toolchain.toml`:
+- `rustc` / `cargo` **1.85** (fijado con `rust-toolchain.toml`):
 
 ```toml
 [toolchain]
@@ -21,12 +20,20 @@ members = [
   "crates/core",
   "crates/transport",
   "crates/adapters/eybond",
-  "crates/adapters/pi30",
-  "crates/adapters/modbus-rtu",
+  "crates/adapters/pi30",        # previsto
+  "crates/adapters/modbus-rtu",  # previsto
   "crates/hub",
   "apps/capture",
 ]
 ```
+
+Paquetes actuales:
+
+- `solarhub-core` (crates/core)
+- `solarhub-transport` (crates/transport)
+- `solarhub-adapter-eybond` (crates/adapters/eybond)
+- `solarhub` (crates/hub) — binario `solarhub`
+- `solarhub-capture` (apps/capture) — binario `capture`
 
 ### `crates/core`
 
@@ -77,11 +84,13 @@ pub trait Adapter: Send + Sync {
 ## Convenciones
 
 - `cargo fmt --all` y `cargo clippy --workspace --all-targets -- -D warnings`
-  antes de commit.
-- Tests de parser con fixtures en `tests/fixtures/*.hex` (tramas reales
-  capturadas); nunca hardcodear bytes dispersos en el código.
+  antes de commit (si no están instalados: `rustup component add rustfmt clippy`
+  o el paquete equivalente del sistema).
+- Tests de parser con fixtures en `tests/fixtures/*.hex` (tramas de ejemplo
+  saneadas); nunca hardcodear bytes dispersos en el código.
 - Módulos por protocolo aislados; `core` no importa ningún adaptador.
-- Sin secretos en el repo: `.env` + variables de entorno.
+- Sin secretos ni identificadores reales (IPs, MACs, números de serie) en el
+  repo: usar `.env`, variables de entorno y placeholders en la documentación.
 
 ## Laboratorio Python (no es producto)
 
@@ -97,11 +106,16 @@ pub trait Adapter: Send + Sync {
 
 ```bash
 cargo build --workspace
-cargo run -p capture -- --listen 18899 --out captures/eybond.jsonl
+cargo run -p solarhub-capture -- --listen 0.0.0.0:18899 --out captures/eybond.jsonl
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cargo run -p hub
+cargo run -p solarhub -- --raw-log data/raw.jsonl
 ```
+
+El binario `solarhub` lee `SOLARHUB_RAW_LOG`, `SOLARHUB_PRIMARY_LISTEN`,
+`SOLARHUB_PRIMARY_UPSTREAM`, `SOLARHUB_SECONDARY_LISTEN`,
+`SOLARHUB_SECONDARY_UPSTREAM` y `SOLARHUB_SECONDARY_DISABLE` (o sus flags CLI
+equivalentes).
 
 ## Dockerfile (esquema)
 
@@ -112,18 +126,18 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps ./apps
-RUN cargo build --release -p inversor-hub -p capture
+RUN cargo build --release -p solarhub -p solarhub-capture
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates \
     && adduser -D -u 1000 -h /data hub \
     && mkdir -p /data && chown hub:hub /data
-COPY --from=build /src/target/release/inversor-hub /usr/local/bin/hub
+COPY --from=build /src/target/release/solarhub /usr/local/bin/solarhub
 COPY --from=build /src/target/release/capture /usr/local/bin/capture
 USER hub
 WORKDIR /data
 EXPOSE 18899 38899
-ENTRYPOINT ["/usr/local/bin/hub"]
+ENTRYPOINT ["/usr/local/bin/solarhub"]
 ```
 
 Notas:
@@ -135,6 +149,25 @@ Notas:
   `target-applies-to-host=false` para no romper las proc-macros.
 - Añadir `ca-certificates` en runtime solo si se usan adaptadores con HTTPS.
 - `.dockerignore` excluye `target/`, `data/`, `captures/`, `lab/` y `.git/`.
+
+## Publicación en GHCR
+
+`.github/workflows/docker-publish.yml` construye y publica la imagen en
+`ghcr.io/mort87/solarhub` con:
+
+- permisos `contents: read` y `packages: write` (usa `GITHUB_TOKEN`);
+- login con `docker/login-action`;
+- etiquetas con `docker/metadata-action`: `latest` en la rama por defecto,
+  `sha-<commit>` y versiones semver para tags `v*`;
+- caché de BuildKit (`type=gha`).
+
+En local:
+
+```bash
+docker build -t solarhub:local .
+SOLARHUB_IMAGE=solarhub:local docker compose up -d
+docker compose pull && docker compose up -d   # con la imagen de GHCR
+```
 
 ## Cross-compile ARM (si el destino es RPi/Orange Pi)
 

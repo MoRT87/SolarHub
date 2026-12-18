@@ -45,7 +45,7 @@ pub trait Adapter: Send + Sync {
 
 | Vía | Marcas / ejemplos | Notas |
 |-----|-------------------|-------|
-| **EyBond (relay TCP/AT+binario)** | MUST actual, PowMr, Anenji, EASUN, Victor, Kevolt… con dongle EyBond | Empezar aquí (F1/F2). Comunidad: `ha-eybond-local`, `ha-dessmonitor` (referencia de protocolo, en Python). |
+| **EyBond (relay TCP/AT+binario)** | Inversores con dongle EyBond (MUST, PowMr, Anenji, EASUN, Victor, Kevolt… según modelo) | Empezar aquí (F1/F2). Comunidad: `ha-eybond-local`, `ha-dessmonitor` (referencia de protocolo, en Python). |
 | **RS485 Modbus RTU** | Deye/Sunsynk, Growatt, Solis, Sofar, GoodWe (algunos), MUST (según modelo) | Adaptador USB-RS485 en host cercano o ESP32 con WiFi-serial. Mapas de registros por modelo. `tokio-modbus` + `tokio-serial`. |
 | **PI30 / PI18 (Axpert)** | MUST PV18/PH18/PV19, Axpert, PowMr, Mecer, EASUN | Comandos ASCII tipo `QPIGS`, `QPIGS2`, `QMOD`, `QPIRI`; control con `POP`, `PBC`, etc. por RS485/USB. Referencia: proyectos `mpp-solar`, `solariot` (Python). |
 | **Solarman V5 (dongle WiFi)** | Muchos dongles Solarman/SmartESS | Protocolo TCP en puerto 8899 del dongle; reverse engineering público (librerías Python de referencia). |
@@ -55,8 +55,8 @@ pub trait Adapter: Send + Sync {
 
 ## Prioridad sugerida de adaptadores
 
-1. `eybond` — inversor actual (relay primero, local después).
-2. `pi30` por RS485/USB — mismo inversor por vía alternativa y toda la familia
+1. `eybond` — inversores con dongle EyBond (relay primero, local después).
+2. `pi30` por RS485/USB — vía alternativa y toda la familia
    Axpert/PowMr/MUST; permite control fiable.
 3. `modbus-rtu` genérico + mapa Deye (muy extendido en España) o Growatt.
 4. `solarman-v5` o `mqtt` para validar integración de terceros.

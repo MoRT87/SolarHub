@@ -1,4 +1,4 @@
-use inversor_adapter_eybond::{EyebondSniffer, StreamKind};
+use solarhub_adapter_eybond::{EyebondSniffer, StreamKind};
 
 fn hex_decode(s: &str) -> Vec<u8> {
     (0..s.len())
@@ -8,7 +8,7 @@ fn hex_decode(s: &str) -> Vec<u8> {
 }
 
 #[test]
-fn fixture_sesion_real_must() {
+fn fixture_sesion_eybond() {
     let raw = include_str!("fixtures/session_01.hex");
     let mut s2c = EyebondSniffer::new();
     let mut c2s = EyebondSniffer::new();
@@ -51,7 +51,7 @@ fn fixture_sesion_real_must() {
     assert_eq!(
         at_c2s,
         vec![
-            "AT+DTUPN:I20000251693468976\r\n",
+            "AT+DTUPN:I20000000000000000\r\n",
             "AT+ATVER:1.14\r\n",
             "AT+FWVER:8.50.18.3\r\n",
             "AT+WFSS:-59\r\n",

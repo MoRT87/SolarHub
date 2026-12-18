@@ -2,9 +2,9 @@
 
 ## ADR-001 — Local-first con relay transparente como primer paso
 
-**Contexto:** el dongle habla TCP con EyBond (`iot.eybond.com:18899`). No hay
-API pública documentada. Ya se demostró que se puede interceptar su tráfico con
-`dst-nat`.
+**Contexto:** el dongle EyBond habla TCP con EyBond (`iot.eybond.com:18899`).
+No hay API pública documentada. Se ha demostrado que se puede interceptar su
+tráfico con `dst-nat` sin modificar el dongle.
 
 **Decisión:** implementar primero un relay TCP transparente que observe y
 reenvíe, y más tarde un servidor EyBond local completo (modo sin nube).
@@ -12,7 +12,7 @@ reenvíe, y más tarde un servidor EyBond local completo (modo sin nube).
 **Alternativas descartadas:**
 - Scraping/API de ValueCloud: sin API oficial, credenciales, frágil, depende de
   la nube.
-- Reemplazar el dongle desde el día 1 por RS485: más hardware y trabajo inicial.
+- Sustituir el dongle desde el día 1 por RS485: más hardware y trabajo inicial.
 - BLE: sin documentación del GATT; útil como vía alternativa futura.
 
 ## ADR-002 — Adaptadores enchufables por marca
@@ -43,15 +43,15 @@ re-decodificar sin repetir capturas.
 `accept` limitadas al inversor y puertos 18899/38899. Estudiar VLAN IoT
 dedicada cuando el servicio esté estable.
 
-**Motivo:** mantiene la segmentación actual sin reorganizar el cableado ni las
-VLANs del switch. La opción de VLAN dedicada queda documentada en
+**Motivo:** mantiene la segmentación de la red sin reorganizar las VLANs
+existentes. La opción de VLAN dedicada queda documentada en
 `RED_Y_SEGURIDAD.md`.
 
-## ADR-006 — Plataforma correcta del colector actual: SmartValue (ValueCloud)
+## ADR-006 — Plataforma correcta del colector EyBond: ValueCloud / SmartValue
 
-**Decisión:** el inversor MUST actual usa `WFBLE.DTU.Module-x02`, dado de alta
-en ValueCloud; la app oficial es SmartValue (`com.eybond.smartvalue`). No
-seguir probando SmartESS/DESSMonitor.
+**Decisión:** los dongles `WFBLE.DTU.Module` se dan de alta en ValueCloud; la
+app oficial es SmartValue (`com.eybond.smartvalue`). No usar SmartESS/DESSMonitor
+para estos colectores.
 
 **Evidencia:** `AT+DTUTYPE:WFBLE.DTU.Module-x02`; ficha EyBond del módulo
 ("Value Cloud"); manuales de EyBond apuntan a `valueclouds.com`.
@@ -64,12 +64,12 @@ restringido a scripts desechables en `lab/` (ignorada por git) para explorar el
 protocolo EyBond en F2; los hallazgos se convierten en fixtures y tests Rust.
 
 **Motivos:**
-- Binario único estático y bajo consumo (5–20 MB RAM) para mini-PC/RPi.
+- Binario único de bajo consumo (5–20 MB RAM) para mini-PC/RPi.
 - Concurrencia segura con `tokio` para relay TCP, timeouts, reconexiones, MQTT.
 - Parseo binario explícito y tipado (`bytes`/`nom`/`binrw`) + `serde`.
 - `trait Adapter` obliga a implementar el contrato completo al añadir marcas.
-- Despliegue reproducible: Docker multi-stage → imagen distroless/scratch.
-- Toolchain ya disponible en el host (rustc/cargo 1.85.1).
+- Despliegue reproducible: Docker multi-stage Alpine → imagen ~15 MB.
+- Toolchain fijada en el repo (`rust-toolchain.toml`, Rust 1.85).
 
 **Contras asumidos:**
 - Iteración más lenta que Python en ingeniería inversa → mitigado con `lab/`.
@@ -79,8 +79,7 @@ protocolo EyBond en F2; los hallazgos se convierten en fixtures y tests Rust.
 **Alternativas descartadas:**
 - Todo Python: más rápido de prototipar, pero más consumo, más dependencias y
   despliegue menos limpio para un servicio 24/7.
-- Todo Go: válido y conocido (MikroDash), pero se prefiere Rust por parseo
-  binario más estricto y ausencia de GC; no se descarta si el equipo cambia de
-  criterio.
+- Todo Go: válido, pero se prefiere Rust por parseo binario más estricto y
+  ausencia de GC; no se descarta si el equipo cambia de criterio.
 - Híbrido Python-servicio + Rust-parser: dos runtimes que mantener; se descarta
   mantener dos lenguajes en producción.

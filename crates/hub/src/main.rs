@@ -1,8 +1,8 @@
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use clap::Parser;
-use inversor_adapter_eybond::{EyebondSniffer, ParsedChunk, StreamKind};
-use inversor_transport::{run_relay, Direction, RawEvent, RelayEndpoint};
+use solarhub_adapter_eybond::{EyebondSniffer, ParsedChunk, StreamKind};
+use solarhub_transport::{run_relay, Direction, RawEvent, RelayEndpoint};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -12,28 +12,28 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 #[derive(Debug, Parser)]
-#[command(name = "hub", version, about = "Relay EyBond + log de tramas (F1)")]
+#[command(name = "solarhub", version, about = "Relay EyBond + log de tramas (F1)")]
 struct Args {
     /// Fichero JSONL donde se guardan las tramas observadas.
-    #[arg(long, env = "HUB_RAW_LOG", default_value = "data/raw.jsonl")]
+    #[arg(long, env = "SOLARHUB_RAW_LOG", default_value = "data/raw.jsonl")]
     raw_log: PathBuf,
 
     /// Escucha del puerto primario (el MikroTik redirige aquí 18899).
-    #[arg(long, env = "HUB_PRIMARY_LISTEN", default_value = "0.0.0.0:18899")]
+    #[arg(long, env = "SOLARHUB_PRIMARY_LISTEN", default_value = "0.0.0.0:18899")]
     primary_listen: SocketAddr,
     /// Upstream real del puerto primario.
-    #[arg(long, env = "HUB_PRIMARY_UPSTREAM", default_value = "iot.eybond.com:18899")]
+    #[arg(long, env = "SOLARHUB_PRIMARY_UPSTREAM", default_value = "iot.eybond.com:18899")]
     primary_upstream: String,
 
     /// Escucha del puerto secundario (38899).
-    #[arg(long, env = "HUB_SECONDARY_LISTEN", default_value = "0.0.0.0:38899")]
+    #[arg(long, env = "SOLARHUB_SECONDARY_LISTEN", default_value = "0.0.0.0:38899")]
     secondary_listen: SocketAddr,
     /// Upstream real del puerto secundario.
-    #[arg(long, env = "HUB_SECONDARY_UPSTREAM", default_value = "iot3.eybond.com:38899")]
+    #[arg(long, env = "SOLARHUB_SECONDARY_UPSTREAM", default_value = "iot3.eybond.com:38899")]
     secondary_upstream: String,
 
     /// Desactiva el segundo listener.
-    #[arg(long, env = "HUB_SECONDARY_DISABLE", default_value_t = false)]
+    #[arg(long, env = "SOLARHUB_SECONDARY_DISABLE", default_value_t = false)]
     secondary_disable: bool,
 }
 

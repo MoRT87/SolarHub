@@ -3,10 +3,10 @@
 ## Vista general
 
 ```
-                 VLAN pública (10.10.0.0/23)                     VLAN privada (10.128.197.0/24)
+        VLAN pública / invitados (ej.)               VLAN privada / servidores (ej.)
 ┌──────────────────────────────┐   dst-nat estrecho   ┌──────────────────────────────────────┐
-│ Inversor MUST + dongle       │   (solo 18899/38899) │  inversor_hub (binario Rust / Docker) │
-│ EyBond WFBLE 10.10.0.14      │ ───────────────────▶ │                                      │
+│ Inversor + dongle EyBond     │   (solo 18899/38899) │  solarhub (binario Rust / Docker)    │
+│ <INVERTER_IP>                │ ───────────────────▶ │                                      │
 │  TCP saliente :18899, :38899 │                      │  ┌────────────┐   ┌────────────────┐ │
 └──────────────────────────────┘                      │  │ adapters/  │──▶│ núcleo         │ │
                  │                                    │  │  eybond    │   │ normaliza      │ │
@@ -23,17 +23,21 @@
                                                                     Home Assistant / MQTT
 ```
 
+El diagrama usa redes de ejemplo: SolarHub no depende de una topología
+concreta, solo de que el router pueda redirigir el tráfico saliente del dongle
+hacia el host del hub.
+
 ## Crates
 
 | Crate | Responsabilidad | Dependencias clave |
 |-------|-----------------|--------------------|
-| `core` | Modelo canónico (`Measurement`, métricas), `trait Adapter`, `trait Transport`, config, almacenamiento, eventos. | `serde`, `serde_json`, `thiserror`, `tracing`, `sqlx`/`rusqlite`, `chrono` |
-| `transport` | Implementaciones de transporte reutilizables: relay TCP, cliente TCP, serial, MQTT. | `tokio`, `tokio-serial`, `rumqttc`, `bytes` |
-| `adapters/eybond` | Protocolo EyBond: línea AT + frames binarios; modo relay y modo servidor local. | `bytes`, `nom` o `binrw`, `tokio` |
-| `adapters/pi30` | Comandos ASCII PI30/PI18 (Axpert/MUST/PowMr). | `tokio-serial` |
-| `adapters/modbus-rtu` | Modbus RTU/TCP + mapas de registros por marca/modelo. | `tokio-modbus`, `serde` |
-| `hub` | Binario: arranca transportes+adaptadores, escribe en almacén, sirve API/WS, publica MQTT. | `axum`, `tokio`, `tower-http` |
-| `apps/capture` | Utilidad CLI de captura a JSONL. | `tokio`, `serde_json` |
+| `solarhub-core` | Modelo canónico (`Measurement`, métricas), `trait Adapter`, `trait Transport`, config, almacenamiento, eventos. | `serde`, `serde_json`, `thiserror`, `tracing`, `sqlx`/`rusqlite`, `chrono` |
+| `solarhub-transport` | Implementaciones de transporte reutilizables: relay TCP, cliente TCP, serial, MQTT. | `tokio`, `tokio-serial`, `rumqttc`, `bytes` |
+| `solarhub-adapter-eybond` | Protocolo EyBond: línea AT + frames binarios; modo relay y modo servidor local. | `bytes`, `nom` o `binrw`, `tokio` |
+| `solarhub-adapter-pi30` (previsto) | Comandos ASCII PI30/PI18 (Axpert/MUST/PowMr). | `tokio-serial` |
+| `solarhub-adapter-modbus-rtu` (previsto) | Modbus RTU/TCP + mapas de registros por marca/modelo. | `tokio-modbus`, `serde` |
+| `solarhub` | Binario: arranca transportes+adaptadores, escribe en almacén, sirve API/WS, publica MQTT. | `axum`, `tokio`, `tower-http` |
+| `solarhub-capture` | Utilidad CLI de captura a JSONL. | `tokio`, `serde_json` |
 
 ## Componentes
 
@@ -67,8 +71,8 @@
 
 ```jsonc
 {
-  "ts": "2026-12-16T17:30:00-04:00",
-  "device_id": "must-01",
+  "ts": "2026-01-01T12:00:00Z",
+  "device_id": "inverter-01",
   "brand": "MUST",
   "model": "desconocido",
   "adapter": "eybond",
@@ -146,17 +150,19 @@ agregados horarios permanentes.
 - `POST /api/v1/devices` (alta de adaptador/transporte)
 - `WS /api/v1/live`
 - `GET /api/v1/health`
-- MQTT: `inversor_hub/<device_id>/state` (JSON) + `homeassistant/...` discovery.
+- MQTT: `solarhub/<device_id>/state` (JSON) + `homeassistant/...` discovery.
 
 ## Despliegue
 
 - Docker multietapa sobre **Alpine**: compilación en `rust:1.85-alpine`
   (musl) y runtime `alpine:3.22` con usuario sin privilegios (~15 MB).
-- Desarrollo en el host actual (`MoRT-Laptop`, Debian 13, rustc 1.85.1); en
-  producción, el mismo binario/compose en un mini-PC/Raspberry/Orange Pi de la
-  VLAN privada (ver `docs/DESARROLLO_RUST.md` para cross-compile ARM).
-- Un único proceso `hub` hace de todo en el MVP; los adaptadores que requieran
-  hardware (serial) pueden ir como proceso/contenedor separado compartiendo BD
-  o API interna.
-- Reverse proxy opcional en la red externa `carta_edge` (Caddy ya existente)
-  para publicar el dashboard en un subdominio con autenticación.
+- La imagen se publica en **GHCR** (`ghcr.io/mort87/solarhub`) mediante GitHub
+  Actions; `docker-compose.yml` consume esa imagen por defecto.
+- En producción, el mismo binario/compose puede correr en un mini-PC,
+  Raspberry Pi u Orange Pi dentro de la VLAN privada (ver
+  `docs/DESARROLLO_RUST.md` para cross-compile ARM).
+- Un único proceso `solarhub` hace de todo en el MVP; los adaptadores que
+  requieran hardware (serial) pueden ir como proceso/contenedor separado
+  compartiendo BD o API interna.
+- Reverse proxy opcional (Caddy/Nginx) o VPN para publicar el dashboard con
+  autenticación sin exponer el hub directamente a internet.

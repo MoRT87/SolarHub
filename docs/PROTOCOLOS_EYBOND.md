@@ -5,11 +5,15 @@ Resumen operativo de lo verificado y de lo que falta por entender.
 ## Transporte
 
 - El dongle **inicia** conexión TCP saliente y **persistente** a:
-  - `iot.eybond.com:18899` (primario) → `47.83.156.159`
-  - `iot3.eybond.com:38899` (secundario) → `8.218.123.48`
+  - `iot.eybond.com:18899` (primario)
+  - `iot3.eybond.com:38899` (secundario)
 - Por cada conexión, el **servidor habla primero** (manda una pregunta AT).
 - El dongle mantiene la conexión abierta; solo reconecta si se corta.
 - Si no hay respuesta o se corta, reintenta con nueva conexión.
+
+Las IPs resueltas de esos hostnames pueden cambiar: para reglas `dst-nat` del
+router conviene comprobarlas en cada momento o usar una `address-list`
+actualizable.
 
 ## Capa AT (texto, fin de línea `\r\n`)
 
@@ -22,13 +26,13 @@ Preguntas del servidor y respuestas del dongle:
 | `AT+HWVER?` | `AT+HWVER:8.0.0.1` | |
 | `AT+FWVER?` | `AT+FWVER:8.50.18.3` | |
 | `AT+ATVER?` | `AT+ATVER:1.14` | Versión de set AT |
-| `AT+WFSS?` | `AT+WFSS:-59` | RSSI dBm |
+| `AT+WFSS?` | `AT+WFSS:<rssi>` | RSSI dBm (p. ej. `-59`) |
 | `AT+BTSSS?` | `AT+BTSSS:R001` | Estado BT |
 | `AT+ENUPMODE?` | `AT+ENUPMODE:OFF` | |
 | `AT+CLDSRVHOST1?` | `AT+CLDSRVHOST1:iot.eybond.com,18899,TCP` | Servidor configurado |
 | `AT+UART?` | `AT+UART:19200,8,1,NONE` | Puerto serie al inversor |
 | `AT+LEDCTR=COM,ON` | `AT+LEDCTR:W001` | |
-| `AT+SYST=<YYYYMMDDhhmmss>` | `AT+SYST:W000` | Sincroniza hora; es lo que usa el server |
+| `AT+SYST=<YYYYMMDDhhmmss>` | `AT+SYST:W000` | Sincroniza hora; lo usa el servidor |
 
 Comandos documentados por EyBond (manual del datalogger) no vistos aún en
 tráfico normal:
@@ -62,15 +66,15 @@ Lo poco que sabemos:
 **Trabajo F2:** capturar flujos largos, separar frames por `04 03`, correlacionar
 valores con la pantalla/app variando carga y PV, y documentar el mapa. La
 exploración se hace con scripts Python desechables en `lab/`; el parser final
-se implementa en Rust (`crates/adapters/eybond`) con fixtures de las tramas
-reales en `tests/fixtures/`.
+se implementa en Rust (`crates/adapters/eybond`) con fixtures de tramas
+saneadas en `crates/adapters/eybond/tests/fixtures/`.
 
 ## Estrategias del hub
 
 ### 1. Relay transparente (recomendado para empezar)
 
 ```
-dongle ──▶ hub:18899 ──(bytes idénticos)──▶ 47.83.156.159:18899
+dongle ──▶ hub:18899 ──(bytes idénticos)──▶ iot.eybond.com:18899
               │
               └─ copia → parser → modelo canónico + raw
 ```
@@ -78,7 +82,7 @@ dongle ──▶ hub:18899 ──(bytes idénticos)──▶ 47.83.156.159:18899
 - Ventajas: no hay que reimplementar el servidor; la app oficial (SmartValue)
   sigue funcionando; se obtiene el flujo real desde el minuto uno.
 - Requiere que el hub esté siempre arriba (si cae, el dongle pierde la nube).
-- El `dst-nat` del MikroTik dirige las IPs/puertos de EyBond al hub.
+- El `dst-nat` del router dirige las IPs/puertos de EyBond al hub.
 
 ### 2. Servidor EyBond local (sin nube, fase F4)
 

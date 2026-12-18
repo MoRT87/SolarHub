@@ -6,16 +6,16 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps ./apps
 # rust:alpine compila contra musl; la imagen final Alpine ya incluye musl.
-RUN cargo build --release -p inversor-hub -p capture
+RUN cargo build --release -p solarhub -p solarhub-capture
 
 FROM alpine:3.22
 RUN apk add --no-cache ca-certificates \
     && adduser -D -u 1000 -h /data hub \
     && mkdir -p /data \
     && chown hub:hub /data
-COPY --from=build /src/target/release/inversor-hub /usr/local/bin/hub
+COPY --from=build /src/target/release/solarhub /usr/local/bin/solarhub
 COPY --from=build /src/target/release/capture /usr/local/bin/capture
 USER hub
 WORKDIR /data
 EXPOSE 18899 38899
-ENTRYPOINT ["/usr/local/bin/hub"]
+ENTRYPOINT ["/usr/local/bin/solarhub"]

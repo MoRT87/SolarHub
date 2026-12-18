@@ -1,5 +1,5 @@
 [package]
-name = "inversor-transport"
+name = "solarhub-transport"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -4,7 +4,7 @@
 use anyhow::Context;
 use chrono::{DateTime, Utc};
 use clap::Parser;
-use inversor_adapter_eybond::{EyebondSniffer, ParsedChunk, StreamKind};
+use solarhub_adapter_eybond::{EyebondSniffer, ParsedChunk, StreamKind};
 use serde::Serialize;
 use std::net::SocketAddr;
 use std::path::PathBuf;

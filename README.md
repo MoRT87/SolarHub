@@ -1,13 +1,14 @@
-# inversor_hub
+# SolarHub
 
-Plan y documentación para un **servicio local de telemetría solar multi-marca**
-escrito en **Rust**: recibe, normaliza, almacena y expone los datos del inversor
-MUST actual (dongle EyBond WFBLE) y, más adelante, de otros inversores/marcas
-mediante adaptadores enchufables.
+Servicio local-first de **telemetría solar multi-marca** escrito en **Rust**:
+recibe, normaliza, almacena y publica los datos de inversores solares. Empieza
+con inversores que usan un dongle **EyBond** (por ejemplo, MUST y otros
+compatibles) y está diseñado para añadir más marcas mediante adaptadores
+enchufables.
 
-> Estado: **solo plan**. No hay código todavía. Este repo nace de la
-> investigación hecha sobre el inversor MUST el 2026-12-16 (ver
-> `docs/INVERSOR_MUST.md`).
+> Estado: **F0 y F1 implementados** (workspace Cargo, capturador, relay TCP
+> transparente con sniffing AT/binario y salida JSONL). Decodificación del
+> protocolo EyBond (F2) e interfaz/API (F3+) pendientes. Ver [`PLAN.md`](PLAN.md).
 
 ## Objetivo
 
@@ -16,8 +17,8 @@ mediante adaptadores enchufables.
 - Arquitectura **local-first**: el dato se captura en casa, se guarda y se
   publica; la nube es opcional.
 - Añadir marcas/modelos nuevos como **adaptadores** sin tocar el núcleo.
-- No romper la segmentación actual del MikroTik (VLAN privada / VLAN pública /
-  hotspot).
+- Encajar en redes segmentadas (VLAN privada / VLAN pública / hotspot) con
+  reglas de firewall mínimas.
 - Un único binario Rust de bajo consumo para el servicio (relay + almacén + API
   + MQTT), desplegable en Docker o en un mini-PC/RPi.
 
@@ -27,36 +28,51 @@ mediante adaptadores enchufables.
 |-----------|-----------|
 | [`PLAN.md`](PLAN.md) | Plan de implementación por fases, entregables y criterios de aceptación. |
 | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Componentes, crates, flujo de datos, modelo canónico, API, almacenamiento. |
-| [`docs/DESARROLLO_RUST.md`](docs/DESARROLLO_RUST.md) | Workspace Cargo, crates, convenciones, comandos y Dockerfile. |
-| [`docs/INVERSOR_MUST.md`](docs/INVERSOR_MUST.md) | Ficha del inversor y dongle actual, datos medidos y comandos AT verificados. |
+| [`docs/DESARROLLO_RUST.md`](docs/DESARROLLO_RUST.md) | Workspace Cargo, crates, convenciones, comandos, Dockerfile y publicación en GHCR. |
+| [`docs/DONGLE_EYBOND.md`](docs/DONGLE_EYBOND.md) | Ficha genérica del dongle EyBond WFBLE.DTU.Module y comandos AT observados. |
 | [`docs/PROTOCOLOS_EYBOND.md`](docs/PROTOCOLOS_EYBOND.md) | Protocolo EyBond: transporte TCP, AT, tramas binarias, BLE. |
 | [`docs/OTRAS_MARCAS.md`](docs/OTRAS_MARCAS.md) | Cómo se integran otras marcas (Modbus RTU/TCP, PI30/PI18, nubes…). |
-| [`docs/RED_Y_SEGURIDAD.md`](docs/RED_Y_SEGURIDAD.md) | Encaje en la red actual del MikroTik y reglas mínimas. |
+| [`docs/RED_Y_SEGURIDAD.md`](docs/RED_Y_SEGURIDAD.md) | Redirección del tráfico del dongle con reglas mínimas y buenas prácticas. |
 | [`docs/DECISIONES.md`](docs/DECISIONES.md) | ADR: decisiones tomadas y alternativas descartadas. |
 
 ## Idea en una frase
 
-El dongle EyBond abre una conexión TCP saliente a `iot.eybond.com:18899`.
-Poniendo un **relay TCP local** en medio (con una regla `dst-nat` estrecha en el
-MikroTik) podemos **ver y parsear todo el tráfico en tiempo real** sin dejar de
-reenviarlo a EyBond, de modo que la app oficial sigue funcionando mientras
-nosotros guardamos los datos. El mismo núcleo admite después adaptadores
-Modbus/RS485, MQTT o APIs de otras marcas.
+El dongle EyBond abre una conexión TCP saliente y persistente a
+`iot.eybond.com:18899` (y `iot3.eybond.com:38899`). Poniendo un **relay TCP
+local** en medio (con una regla `dst-nat` estrecha en el router) podemos **ver y
+parsear todo el tráfico en tiempo real** sin dejar de reenviarlo a EyBond, de
+modo que la app oficial sigue funcionando mientras nosotros guardamos los datos.
+El mismo núcleo admite después adaptadores Modbus/RS485, MQTT o APIs de otras
+marcas.
 
-## Arranque rápido (cuando exista código)
+## Arranque rápido con Docker
+
+La imagen se publica en GitHub Container Registry:
 
 ```bash
 cp .env.example .env
+mkdir -p data   # el contenedor escribe como uid 1000
+docker compose pull
 docker compose up -d
-# UI/API: http://<host>:8000
+docker compose logs -f hub
+```
+
+`docker-compose.yml` usa por defecto `ghcr.io/mort87/solarhub:latest` y monta
+`./data` para escribir el log de tramas `data/raw.jsonl`.
+
+Para trabajar con una build local:
+
+```bash
+docker build -t solarhub:local .
+SOLARHUB_IMAGE=solarhub:local docker compose up -d
 ```
 
 ## Estado
 
 - **F0** (workspace Cargo + capturador): hecho.
 - **F1** (relay TCP + sniffing AT/binario + JSONL): código hecho y probado en
-  local (`cargo test --workspace` + prueba de humo con upstream eco). Falta
-  desplegarlo y aplicar las reglas del MikroTik para la prueba de 24 h.
+  local (`cargo test --workspace` + prueba de humo con upstream eco).
+  Pendiente de validar en una red real con el dongle.
 - **F2+**: pendiente.
 
 ## Uso en desarrollo
@@ -66,16 +82,25 @@ docker compose up -d
 cargo test --workspace
 
 # relay (lee/escribe data/raw.jsonl)
-cargo run -p inversor-hub -- --raw-log data/raw.jsonl
+cargo run -p solarhub -- --raw-log data/raw.jsonl
 
 # capturador suelto (solo escucha y vuelca)
-cargo run -p capture -- --listen 0.0.0.0:18899 --out captures/capture.jsonl
+cargo run -p solarhub-capture -- --listen 0.0.0.0:18899 --out captures/capture.jsonl
 ```
 
-Opciones del relay: `--primary-listen`, `--primary-upstream`,
-`--secondary-listen`, `--secondary-upstream`, `--secondary-disable` (también
-por variables `HUB_*`, ver `.env.example`).
+Opciones del relay: `--raw-log`, `--primary-listen`, `--primary-upstream`,
+`--secondary-listen`, `--secondary-upstream`, `--secondary-disable`. También
+se pueden configurar con variables `SOLARHUB_*` (ver `.env.example`).
 
-> `rustfmt` y `clippy` no están instalados en el host (requieren
-> `sudo apt install rustfmt clippy`); los comandos de formato/lint están en
-> `docs/DESARROLLO_RUST.md`.
+## Imagen Docker
+
+- Publicada en `ghcr.io/mort87/solarhub` mediante GitHub Actions
+  (`.github/workflows/docker-publish.yml`) en cada push a `main` y en tags
+  `v*`.
+- Etiquetas: `latest` (rama principal), `sha-<commit>` y versiones semver.
+- Runtime Alpine (~15 MB), usuario sin privilegios y binarios estáticos en
+  cuanto a librerías del sistema se refiere (musl).
+
+## Licencia
+
+MIT (ver [`LICENSE`](LICENSE)).

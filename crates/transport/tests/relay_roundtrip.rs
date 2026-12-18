@@ -1,4 +1,4 @@
-use inversor_transport::{run_relay, Direction, RelayEndpoint};
+use solarhub_transport::{run_relay, Direction, RelayEndpoint};
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
