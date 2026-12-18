@@ -42,6 +42,8 @@ pub enum ModbusError {
     CrcMismatch { expected: u16, actual: u16 },
     #[error("respuesta incoherente: byte_count={byte_count}, datos={actual}")]
     LengthMismatch { byte_count: usize, actual: usize },
+    #[error("trama Modbus no reconocida: {0}")]
+    InvalidFrame(&'static str),
 }
 
 /// CRC-16/MODBUS (polinomio 0xA001, valor inicial 0xFFFF).
@@ -72,7 +74,13 @@ pub fn parse_frame(frame: &[u8]) -> Result<ModbusRtuFrame, ModbusError> {
     if expected != actual {
         return Err(ModbusError::CrcMismatch { expected, actual });
     }
+    validate_and_decode(body)
+}
 
+fn validate_and_decode(body: &[u8]) -> Result<ModbusRtuFrame, ModbusError> {
+    if body.len() < 2 {
+        return Err(ModbusError::TooShort(body.len() + 2));
+    }
     let slave = body[0];
     let function = body[1];
 
@@ -91,6 +99,9 @@ pub fn parse_frame(frame: &[u8]) -> Result<ModbusRtuFrame, ModbusError> {
             }
 
             // Respuesta de lectura: byte_count + datos.
+            if body.len() < 3 {
+                return Err(ModbusError::TooShort(body.len() + 2));
+            }
             let byte_count = usize::from(body[2]);
             let actual_data = body.len() - 3;
             if actual_data != byte_count {
@@ -111,6 +122,62 @@ pub fn parse_frame(frame: &[u8]) -> Result<ModbusRtuFrame, ModbusError> {
             data: Bytes::copy_from_slice(&body[2..]),
         }),
     }
+}
+
+/// Intenta extraer una **petición** Modbus RTU completa del principio de `buf`.
+///
+/// `Ok(None)` indica que faltan bytes; `Err` indica que el inicio no es una
+/// trama válida (el llamador puede descartar un byte y resincronizar).
+pub fn try_take_request(buf: &[u8]) -> Result<Option<(ModbusRtuFrame, usize)>, ModbusError> {
+    if buf.len() < 2 {
+        return Ok(None);
+    }
+    let function = buf[1];
+    let expected = match function {
+        0x03 | 0x04 | 0x06 => 8,
+        0x10 => {
+            if buf.len() < 7 {
+                return Ok(None);
+            }
+            let byte_count = usize::from(buf[6]);
+            9 + byte_count
+        }
+        _ => return Err(ModbusError::InvalidFrame("función de petición desconocida")),
+    };
+    if buf.len() < expected {
+        return Ok(None);
+    }
+    let frame = parse_frame(&buf[..expected])?;
+    Ok(Some((frame, expected)))
+}
+
+/// Intenta extraer una **respuesta** Modbus RTU completa del principio de `buf`.
+pub fn try_take_response(buf: &[u8]) -> Result<Option<(ModbusRtuFrame, usize)>, ModbusError> {
+    if buf.len() < 2 {
+        return Ok(None);
+    }
+    let function = buf[1];
+    let expected = if function & 0x80 != 0 {
+        // Respuesta de excepción: slave, fn|0x80, código, CRC16.
+        5
+    } else {
+        match function {
+            0x03 | 0x04 => {
+                if buf.len() < 3 {
+                    return Ok(None);
+                }
+                let byte_count = usize::from(buf[2]);
+                5 + byte_count
+            }
+            0x06 | 0x10 => 8,
+            _ => return Err(ModbusError::InvalidFrame("función de respuesta desconocida")),
+        }
+    };
+    if buf.len() < expected {
+        return Ok(None);
+    }
+    let frame = parse_frame(&buf[..expected])?;
+    Ok(Some((frame, expected)))
 }
 
 #[cfg(test)]
@@ -181,5 +248,53 @@ mod tests {
                 actual: 2
             }
         ));
+    }
+
+    #[test]
+    fn reensambla_peticion_partida() {
+        let full = hex("04034e270001237c");
+        assert!(try_take_request(&full[..3]).unwrap().is_none());
+        assert!(try_take_request(&full[..7]).unwrap().is_none());
+        let (frame, n) = try_take_request(&full).unwrap().expect("trama completa");
+        assert_eq!(n, full.len());
+        assert_eq!(
+            frame,
+            ModbusRtuFrame::Request {
+                slave: 4,
+                function: 3,
+                start: 20007,
+                count: 1
+            }
+        );
+    }
+
+    #[test]
+    fn reensambla_respuesta_partida() {
+        let full = hex("040302ffff75f4");
+        assert!(try_take_response(&full[..2]).unwrap().is_none());
+        assert!(try_take_response(&full[..4]).unwrap().is_none());
+        let (frame, n) = try_take_response(&full).unwrap().expect("trama completa");
+        assert_eq!(n, full.len());
+        assert!(matches!(frame, ModbusRtuFrame::Response { .. }));
+    }
+
+    #[test]
+    fn extrae_dos_tramas_concatenadas() {
+        let mut stream = hex("04034e270001237c04034e2100100371");
+        let (f1, n1) = try_take_request(&stream).unwrap().expect("primera");
+        stream.drain(..n1);
+        let (f2, n2) = try_take_request(&stream).unwrap().expect("segunda");
+        assert_eq!(n1, 8);
+        assert_eq!(n2, 8);
+        match (f1, f2) {
+            (
+                ModbusRtuFrame::Request { start: s1, .. },
+                ModbusRtuFrame::Request { start: s2, .. },
+            ) => {
+                assert_eq!(s1, 20007);
+                assert_eq!(s2, 20001);
+            }
+            other => panic!("se esperaban dos peticiones, llegó {other:?}"),
+        }
     }
 }

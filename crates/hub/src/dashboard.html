@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolarHub</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; max-width: 960px; margin: auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+  h1 { font-size: 1.4rem; margin: .5rem 0; }
+  .muted { opacity: .65; font-size: .85rem; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; margin: 1rem 0; }
+  .card { border: 1px solid #8884; border-radius: .6rem; padding: .6rem .7rem; }
+  .card .label { font-size: .75rem; opacity: .7; }
+  .card .value { font-size: 1.25rem; font-weight: 600; margin-top: .2rem; }
+  .chart { width: 100%; height: 220px; border: 1px solid #8884; border-radius: .6rem; margin: .5rem 0 1.5rem; }
+  select { padding: .3rem; font-size: 1rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  td, th { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #8883; }
+  .err { color: #c33; margin: .5rem 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SolarHub</h1>
+  <div><span class="muted">Dispositivo:</span> <select id="device"></select></div>
+</header>
+<div id="err" class="err"></div>
+<div class="muted" id="status">cargando…</div>
+<div class="cards" id="cards"></div>
+<svg class="chart" id="chart" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
+<h2>Última lectura</h2>
+<table><tbody id="metrics"></tbody></table>
+
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const qs = (extra = "") => {
+  const p = new URLSearchParams(extra);
+  if (token) p.set("token", token);
+  const s = p.toString();
+  return s ? "?" + s : "";
+};
+const api = (path, extra = "") => fetch(path + qs(extra)).then(r => {
+  if (!r.ok) throw new Error(path + " → HTTP " + r.status);
+  return r.json();
+});
+const $ = id => document.getElementById(id);
+const fmt = v => typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(2)) : String(v);
+const showErr = e => { $("err").textContent = e ? String(e.message || e) : ""; };
+
+const LABELS = {
+  battery_voltage_v: "Batería (V)", battery_current_a: "Corriente batería (A)",
+  battery_power_w: "Potencia batería (W)", battery_soc_pct: "SOC (%)",
+  pv1_voltage_v: "PV1 (V)", pv1_power_w: "PV1 (W)", pv1_current_a: "PV1 (A)",
+  pv2_voltage_v: "PV2 (V)", pv2_power_w: "PV2 (W)",
+  load_power_w: "Carga (W)", load_percent: "Carga (%)",
+  inverter_power_w: "Inversor (W)", ac_output_voltage_v: "Salida (V)",
+  ac_output_frequency_hz: "Frecuencia (Hz)", grid_voltage_v: "Red (V)",
+  grid_power_w: "Potencia red (W)", temperature_c: "Temperatura (°C)",
+  inverter_mode: "Modo", energy_pv_total_kwh: "Energía PV total (kWh)",
+  energy_load_total_kwh: "Energía carga total (kWh)",
+};
+const PRIORITY = [
+  "inverter_mode", "battery_voltage_v", "battery_soc_pct", "battery_power_w",
+  "pv1_power_w", "load_power_w", "load_percent", "ac_output_voltage_v",
+  "ac_output_frequency_hz", "grid_voltage_v", "temperature_c",
+];
+
+async function refresh() {
+  try {
+    showErr("");
+    const devices = (await api("/api/v1/devices")).devices || [];
+    const sel = $("device");
+    if (!devices.length) {
+      $("status").textContent = "Sin dispositivos todavía.";
+      return;
+    }
+    const current = sel.value;
+    sel.innerHTML = devices.map(d =>
+      `<option value="${d.id}">${d.id} — ${d.brand} ${d.model}</option>`).join("");
+    if (current && devices.some(d => d.id === current)) sel.value = current;
+
+    const id = sel.value;
+    const [latest, series] = await Promise.all([
+      api(`/api/v1/devices/${encodeURIComponent(id)}/latest`),
+      api(`/api/v1/devices/${encodeURIComponent(id)}/series`, { limit: "300" }),
+    ]);
+    renderLatest(latest);
+    renderChart(series.samples || []);
+    $("status").textContent = `Actualizado ${new Date().toLocaleTimeString()} · ${id}`;
+  } catch (e) { showErr(e); }
+}
+
+function renderLatest(m) {
+  $("cards").innerHTML = PRIORITY
+    .filter(k => m.metrics[k] !== undefined)
+    .map(k => `<div class="card"><div class="label">${LABELS[k] || k}</div>
+      <div class="value">${fmt(m.metrics[k])}</div></div>`).join("");
+  $("metrics").innerHTML = Object.entries(m.metrics).sort(([a],[b]) => a.localeCompare(b))
+    .map(([k, v]) => `<tr><th>${LABELS[k] || k}</th><td>${fmt(v)}</td><td class="muted">${k}</td></tr>`).join("");
+}
+
+function renderChart(samples) {
+  const svg = $("chart");
+  const pad = 16, W = 600, H = 220;
+  if (samples.length < 2) { svg.innerHTML = `<text x="20" y="30" font-size="12" fill="currentColor">Sin suficientes muestras</text>`; return; }
+  const series = [
+    { key: "load_power_w", color: "#e67e22" },
+    { key: "pv1_power_w", color: "#f1c40f" },
+    { key: "battery_power_w", color: "#3498db" },
+  ].map(s => ({ ...s, pts: samples.map((m, i) => ({ i, v: m.metrics[s.key] })).filter(p => typeof p.v === "number") }))
+   .filter(s => s.pts.length > 1);
+  if (!series.length) { svg.innerHTML = `<text x="20" y="30" font-size="12" fill="currentColor">Sin datos de potencia</text>`; return; }
+  let max = 1;
+  series.forEach(s => s.pts.forEach(p => { if (Math.abs(p.v) > max) max = Math.abs(p.v); }));
+  const n = samples.length;
+  const pathOf = pts => pts.map((p, idx) => {
+    const x = pad + (W - 2*pad) * (p.i / Math.max(1, n - 1));
+    const y = H - pad - (H - 2*pad) * (p.v / max);
+    return `${idx ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  svg.innerHTML = series.map(s =>
+    `<path d="${pathOf(s.pts)}" fill="none" stroke="${s.color}" stroke-width="2"/>`).join("") +
+    `<text x="${pad}" y="14" font-size="10" fill="currentColor">máx ${fmt(max)} W</text>`;
+}
+
+$("device").addEventListener("change", refresh);
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

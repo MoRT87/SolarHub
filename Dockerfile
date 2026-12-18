@@ -17,5 +17,5 @@ COPY --from=build /src/target/release/solarhub /usr/local/bin/solarhub
 COPY --from=build /src/target/release/capture /usr/local/bin/capture
 USER hub
 WORKDIR /data
-EXPOSE 18899 38899
+EXPOSE 18899 38899 8000
 ENTRYPOINT ["/usr/local/bin/solarhub"]

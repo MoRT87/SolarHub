@@ -112,7 +112,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p solarhub -- --raw-log data/raw.jsonl
 ```
 
-El binario `solarhub` lee `SOLARHUB_RAW_LOG`, `SOLARHUB_PRIMARY_LISTEN`,
+El binario `solarhub` lee `SOLARHUB_RAW_LOG`, `SOLARHUB_DECODED_LOG`,
+`SOLARHUB_DEVICE_ID`, `SOLARHUB_DB`, `SOLARHUB_API_LISTEN`,
+`SOLARHUB_API_TOKEN`, `SOLARHUB_API_DISABLE`, `SOLARHUB_PRIMARY_LISTEN`,
 `SOLARHUB_PRIMARY_UPSTREAM`, `SOLARHUB_SECONDARY_LISTEN`,
 `SOLARHUB_SECONDARY_UPSTREAM` y `SOLARHUB_SECONDARY_DISABLE` (o sus flags CLI
 equivalentes).
@@ -136,7 +138,7 @@ COPY --from=build /src/target/release/solarhub /usr/local/bin/solarhub
 COPY --from=build /src/target/release/capture /usr/local/bin/capture
 USER hub
 WORKDIR /data
-EXPOSE 18899 38899
+EXPOSE 18899 38899 8000
 ENTRYPOINT ["/usr/local/bin/solarhub"]
 ```
 
@@ -144,6 +146,8 @@ Notas:
 - `rust:alpine` compila contra **musl**; el binario enlaza dinámicamente contra
   `musl` (incluida en `alpine:3.22`), así que la imagen final no necesita
   librerías extra. Imagen resultante: ~15 MB.
+- `rusqlite` se compila con SQLite embebido (`bundled`) usando `build-base` y
+  `musl-dev` de la etapa de compilación; no requiere paquetes extra en runtime.
 - Si se quisiera un binario 100 % estático (`scratch`), habría que usar
   `--target x86_64-unknown-linux-musl` con `crt-static` y
   `target-applies-to-host=false` para no romper las proc-macros.

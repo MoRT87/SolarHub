@@ -12,6 +12,11 @@ services:
     restart: unless-stopped
     environment:
       SOLARHUB_RAW_LOG: /data/raw.jsonl
+      SOLARHUB_DECODED_LOG: /data/decoded.jsonl
+      SOLARHUB_DEVICE_ID: ${SOLARHUB_DEVICE_ID:-inverter-01}
+      SOLARHUB_DB: /data/solarhub.db
+      SOLARHUB_API_LISTEN: 0.0.0.0:8000
+      SOLARHUB_API_TOKEN: ${SOLARHUB_API_TOKEN:-}
       SOLARHUB_PRIMARY_LISTEN: 0.0.0.0:18899
       SOLARHUB_PRIMARY_UPSTREAM: ${SOLARHUB_PRIMARY_UPSTREAM:-iot.eybond.com:18899}
       SOLARHUB_SECONDARY_LISTEN: 0.0.0.0:38899
@@ -21,6 +26,7 @@ services:
     ports:
       - "18899:18899"
       - "38899:38899"
+      - "8000:8000"
     volumes:
       - ./data:/data
     logging: *default-logging

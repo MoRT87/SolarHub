@@ -6,7 +6,11 @@
 //! decodifican las tramas Modbus (`modbus`).
 
 pub mod modbus;
+pub mod must;
 pub mod parser;
 
-pub use modbus::{crc16_modbus, parse_frame, ModbusError, ModbusRtuFrame};
+pub use modbus::{
+    crc16_modbus, parse_frame, try_take_request, try_take_response, ModbusError, ModbusRtuFrame,
+};
+pub use must::{decode_registers, MustSession, DECODER_NAME};
 pub use parser::{EyebondSniffer, ParsedChunk, StreamKind};

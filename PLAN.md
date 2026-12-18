@@ -25,10 +25,11 @@ EyBond (dongle WFBLE.DTU.Module, habitual en MUST y otras marcas).
 - ✅ **F0** — workspace Cargo, capturador, Dockerfile/compose, reglas ejemplo.
 - 🟡 **F1** — código del relay y pruebas completos; falta desplegar y validar
   24 h con un inversor real.
-- 🟡 **F2** — identificado el canal binario como Modbus RTU estándar y añadido
-  parser inicial con validación CRC; falta el mapa de registros y la
-  correlación de valores.
-- ⬜ F3–F6.
+- ✅ **F2** — canal binario Modbus RTU, reensamblado de tramas, mapa MUST
+  PV/PH18/PV3900 decodificado a modelo canónico y tests con fixture.
+- 🟡 **F3** — SQLite WAL, API REST, SSE, token opcional y dashboard mínimo
+  implementados; falta MQTT opcional y pulir el dashboard.
+- ⬜ F4–F6.
 
 ## Fases
 
@@ -69,17 +70,18 @@ log" si falla el parser.
 ### F2 — Decodificación del protocolo EyBond (≈ 2–6 días, iterativo)
 
 - Canal AT (texto) y canal binario: **Modbus RTU estándar** (slave `0x04`,
-  función `0x03`) que el dongle reenvía al inversor por UART. Parser inicial
-  con CRC en `crates/adapters/eybond/src/modbus.rs`.
-- **Laboratorio en Python** (fuera del repo) para explorar y correlacionar
-  registros con valores reales (app oficial / pantalla del inversor) variando
-  carga/PV. Convertir hallazgos en **fixtures** de bytes en `tests/fixtures/`.
-- Implementar el mapa de registros en Rust (`crates/adapters/eybond`) con tests
-  sobre los fixtures y salida al modelo canónico.
-- Documentar el mapa de registros en `docs/PROTOCOLOS_EYBOND.md`.
+  función `0x03`) que el dongle reenvía al inversor por UART. Parser con CRC y
+  reensamblado de stream en `crates/adapters/eybond/src/modbus.rs`.
+- Mapa de registros MUST PV/PH18/PV3900 implementado en
+  `crates/adapters/eybond/src/must.rs`, con correlación petición/respuesta y
+  salida a `Measurement` (`data/decoded.jsonl`).
+- Tests sobre fixture de sesión completa; valores pendientes de contrastar con
+  app/pantalla cuando sea posible (`load_percent`, `bms_battery_current_a`).
+- Documentado en `docs/PROTOCOLOS_EYBOND.md`.
 
 **Aceptación**: `pv_power`, `battery_voltage`, `battery_soc`, `load_power`,
-`grid_power`, `mode` y totales de energía coinciden con la app (±1 unidad).
+`grid_power`, `mode` y totales de energía coinciden con la app (±1 unidad)
+[pendiente de validación visual en campo].
 
 **Plan B** si la decodificación se atasca: leer el inversor por su puerto
 RS485/USB con un adaptador USB-RS485 (F5), que es protocolo conocido
@@ -87,17 +89,18 @@ RS485/USB con un adaptador USB-RS485 (F5), que es protocolo conocido
 
 ### F3 — Núcleo: normalización, almacenamiento y API (≈ 1–2 días)
 
-- Modelo canónico (`serde`) + SQLite (WAL) con `sqlx` (o `rusqlite`) para MVP;
-  opción TimescaleDB/Postgres después.
-- API REST con `axum`: dispositivos, último valor, series temporales, estado
-  del relay.
-- WebSocket/SSE para tiempo real (`axum` + `tokio-tungstenite`).
-- MQTT opcional con autodescubrimiento Home Assistant (`rumqttc`).
-- Dashboard web mínimo (PWA, responsive para el móvil; HTML/JS, servido por el
-  propio binario o por Caddy).
+- Modelo canónico (`serde`) + **SQLite WAL** (`rusqlite`, tablas `devices`,
+  `raw_frames`, `samples`) implementados en `solarhub-core`.
+- API REST con `axum`: `/api/v1/health`, `/api/v1/devices`,
+  `/api/v1/devices/{id}/latest`, `/api/v1/devices/{id}/series`.
+- SSE en `/api/v1/events` para tiempo real.
+- Dashboard web mínimo en `/` (responsive, gráfica de potencias y tabla de
+  métricas, polling cada 10 s).
+- Token opcional mediante `SOLARHUB_API_TOKEN`.
+- Pendiente: MQTT opcional con autodescubrimiento Home Assistant (`rumqttc`).
 
-**Aceptación**: ver gráfica de 24 h y último valor en el móvil desde la LAN;
-datos consultables por API con token.
+**Aceptación**: ver gráfica y último valor en el móvil desde la LAN; datos
+consultables por API con token.
 
 ### F4 — Modo local puro (≈ 1–2 días, opcional)
 

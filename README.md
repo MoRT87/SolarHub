@@ -6,9 +6,10 @@ con inversores que usan un dongle **EyBond** (por ejemplo, MUST y otros
 compatibles) y está diseñado para añadir más marcas mediante adaptadores
 enchufables.
 
-> Estado: **F0 y F1 implementados** (workspace Cargo, capturador, relay TCP
-> transparente con sniffing AT/binario y salida JSONL). Decodificación del
-> protocolo EyBond (F2) e interfaz/API (F3+) pendientes. Ver [`PLAN.md`](PLAN.md).
+> Estado: **F0–F2 implementados y F3 MVP** (relay TCP, decodificación MUST
+> PV/PH18/PV3900 a medidas normalizadas, SQLite WAL, API REST/SSE y dashboard
+> web mínimo). Pendiente: validación en campo 24 h, MQTT opcional (F3) y
+> F4–F6. Ver [`PLAN.md`](PLAN.md).
 
 ## Objetivo
 
@@ -57,10 +58,14 @@ docker compose logs -f hub
 ```
 
 `docker-compose.yml` usa por defecto `ghcr.io/mort87/solarhub:latest` y monta
-`./data` para escribir el log de tramas `data/raw.jsonl`. El contenedor corre
-como uid 1000 (`hub`): el directorio `data/` del repo ya existe con esa
-propiedad habitual (si tu usuario local no es 1000, ajusta permisos o usa un
-volumen con esa propiedad).
+`./data` para escribir `data/raw.jsonl`, `data/decoded.jsonl` y la base de
+datos `data/solarhub.db`. Expone el relay en `18899`/`38899` y la API/dashboard
+en `8000`. El contenedor corre como uid 1000 (`hub`): el directorio `data/`
+del repo ya existe con esa propiedad habitual (si tu usuario local no es 1000,
+ajusta permisos o usa un volumen con esa propiedad).
+
+Dashboard: `http://<host>:8000/` (si se define `SOLARHUB_API_TOKEN`, añadir
+`?token=<token>` o usar `Authorization: Bearer <token>` en la API).
 
 Para trabajar con una build local:
 
@@ -73,12 +78,16 @@ SOLARHUB_IMAGE=solarhub:local docker compose up -d
 
 - **F0** (workspace Cargo + capturador): hecho.
 - **F1** (relay TCP + sniffing AT/binario + JSONL): código hecho y probado en
-  local (`cargo test --workspace` + prueba de humo con upstream eco).
-  Pendiente de validar en una red real con el dongle.
-- **F2** (protocolo EyBond): canal binario identificado como **Modbus RTU**
-  estándar; parser inicial con CRC en `solarhub-adapter-eybond`. Falta el mapa
-  de registros y la correlación de valores.
-- **F3+**: pendiente.
+  local (`cargo test --workspace` + prueba de humo). Pendiente de validar en
+  una red real con el dongle.
+- **F2** (protocolo EyBond): canal binario **Modbus RTU** (slave 4, FC03),
+  reensamblado de tramas, mapa **MUST PV/PH18/PV3900** y salida al modelo
+  canónico (`data/decoded.jsonl`). Tests con sesión de ejemplo.
+- **F3 MVP**: SQLite WAL (`data/solarhub.db`), API REST
+  (`/api/v1/health`, `/api/v1/devices`, `/latest`, `/series`), SSE
+  (`/api/v1/events`), token opcional y dashboard web en `/`. MQTT opcional
+  pendiente.
+- **F4–F6**: pendientes.
 
 ## Uso en desarrollo
 
@@ -86,16 +95,18 @@ SOLARHUB_IMAGE=solarhub:local docker compose up -d
 # tests
 cargo test --workspace
 
-# relay (lee/escribe data/raw.jsonl)
+# relay + decodificador + SQLite + API/dashboard
 cargo run -p solarhub -- --raw-log data/raw.jsonl
 
 # capturador suelto (solo escucha y vuelca)
 cargo run -p solarhub-capture -- --listen 0.0.0.0:18899 --out captures/capture.jsonl
 ```
 
-Opciones del relay: `--raw-log`, `--primary-listen`, `--primary-upstream`,
-`--secondary-listen`, `--secondary-upstream`, `--secondary-disable`. También
-se pueden configurar con variables `SOLARHUB_*` (ver `.env.example`).
+Opciones del relay: `--raw-log`, `--decoded-log`, `--device-id`, `--db`,
+`--api-listen`, `--api-token`, `--api-disable`, `--primary-listen`,
+`--primary-upstream`, `--secondary-listen`, `--secondary-upstream`,
+`--secondary-disable`. También se pueden configurar con variables `SOLARHUB_*`
+(ver `.env.example`).
 
 ## Imagen Docker
 
