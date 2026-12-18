@@ -1,0 +1,8 @@
+target/
+data/
+captures/
+lab/
+.git/
+.env
+*.jsonl
+*.pcap

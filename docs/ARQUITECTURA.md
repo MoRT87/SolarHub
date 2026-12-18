@@ -150,9 +150,8 @@ agregados horarios permanentes.
 
 ## Despliegue
 
-- Docker multietapa: compilación en `rust:1.85` y runtime mínimo
-  (`gcr.io/distroless/cc-debian12` o `debian:bookworm-slim`, o binario `musl`
-  estático sobre `scratch`).
+- Docker multietapa sobre **Alpine**: compilación en `rust:1.85-alpine`
+  (musl) y runtime `alpine:3.22` con usuario sin privilegios (~15 MB).
 - Desarrollo en el host actual (`MoRT-Laptop`, Debian 13, rustc 1.85.1); en
   producción, el mismo binario/compose en un mini-PC/Raspberry/Orange Pi de la
   VLAN privada (ver `docs/DESARROLLO_RUST.md` para cross-compile ARM).

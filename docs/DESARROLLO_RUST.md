@@ -106,16 +106,35 @@ cargo run -p hub
 ## Dockerfile (esquema)
 
 ```dockerfile
-FROM rust:1.85 AS build
+FROM rust:1.85-alpine AS build
+RUN apk add --no-cache build-base musl-dev
 WORKDIR /src
-COPY . .
-RUN cargo build --release -p hub
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps ./apps
+RUN cargo build --release -p inversor-hub -p capture
 
-FROM gcr.io/distroless/cc-debian12
-COPY --from=build /src/target/release/hub /usr/local/bin/hub
-EXPOSE 8000 18899 38899
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates \
+    && adduser -D -u 1000 -h /data hub \
+    && mkdir -p /data && chown hub:hub /data
+COPY --from=build /src/target/release/inversor-hub /usr/local/bin/hub
+COPY --from=build /src/target/release/capture /usr/local/bin/capture
+USER hub
+WORKDIR /data
+EXPOSE 18899 38899
 ENTRYPOINT ["/usr/local/bin/hub"]
 ```
+
+Notas:
+- `rust:alpine` compila contra **musl**; el binario enlaza dinámicamente contra
+  `musl` (incluida en `alpine:3.22`), así que la imagen final no necesita
+  librerías extra. Imagen resultante: ~15 MB.
+- Si se quisiera un binario 100 % estático (`scratch`), habría que usar
+  `--target x86_64-unknown-linux-musl` con `crt-static` y
+  `target-applies-to-host=false` para no romper las proc-macros.
+- Añadir `ca-certificates` en runtime solo si se usan adaptadores con HTTPS.
+- `.dockerignore` excluye `target/`, `data/`, `captures/`, `lab/` y `.git/`.
 
 ## Cross-compile ARM (si el destino es RPi/Orange Pi)
 
