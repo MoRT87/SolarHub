@@ -25,7 +25,10 @@ EyBond (dongle WFBLE.DTU.Module, habitual en MUST y otras marcas).
 - ✅ **F0** — workspace Cargo, capturador, Dockerfile/compose, reglas ejemplo.
 - 🟡 **F1** — código del relay y pruebas completos; falta desplegar y validar
   24 h con un inversor real.
-- ⬜ F2–F6.
+- 🟡 **F2** — identificado el canal binario como Modbus RTU estándar y añadido
+  parser inicial con validación CRC; falta el mapa de registros y la
+  correlación de valores.
+- ⬜ F3–F6.
 
 ## Fases
 
@@ -65,15 +68,15 @@ log" si falla el parser.
 
 ### F2 — Decodificación del protocolo EyBond (≈ 2–6 días, iterativo)
 
-- Separar capas del flujo: canal AT (texto) y frames binarios
-  (`04 03 <...>`, acks de 8 bytes, bloques de ~69 bytes).
+- Canal AT (texto) y canal binario: **Modbus RTU estándar** (slave `0x04`,
+  función `0x03`) que el dongle reenvía al inversor por UART. Parser inicial
+  con CRC en `crates/adapters/eybond/src/modbus.rs`.
 - **Laboratorio en Python** (fuera del repo) para explorar y correlacionar
-  bloques con valores reales (app oficial / pantalla del inversor) variando
+  registros con valores reales (app oficial / pantalla del inversor) variando
   carga/PV. Convertir hallazgos en **fixtures** de bytes en `tests/fixtures/`.
-- Implementar el parser en Rust (`crates/adapters/eybond`) con tests sobre los
-  fixtures y salida al modelo canónico.
-- Documentar framing, longitudes, checksum (si lo hay) y mapa de registros en
-  `docs/PROTOCOLOS_EYBOND.md`.
+- Implementar el mapa de registros en Rust (`crates/adapters/eybond`) con tests
+  sobre los fixtures y salida al modelo canónico.
+- Documentar el mapa de registros en `docs/PROTOCOLOS_EYBOND.md`.
 
 **Aceptación**: `pv_power`, `battery_voltage`, `battery_soc`, `load_power`,
 `grid_power`, `mode` y totales de energía coinciden con la app (±1 unidad).

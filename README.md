@@ -75,7 +75,10 @@ SOLARHUB_IMAGE=solarhub:local docker compose up -d
 - **F1** (relay TCP + sniffing AT/binario + JSONL): código hecho y probado en
   local (`cargo test --workspace` + prueba de humo con upstream eco).
   Pendiente de validar en una red real con el dongle.
-- **F2+**: pendiente.
+- **F2** (protocolo EyBond): canal binario identificado como **Modbus RTU**
+  estándar; parser inicial con CRC en `solarhub-adapter-eybond`. Falta el mapa
+  de registros y la correlación de valores.
+- **F3+**: pendiente.
 
 ## Uso en desarrollo
 

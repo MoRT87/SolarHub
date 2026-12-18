@@ -62,15 +62,19 @@ AT+SYST=<YYYYMMDDhhmmss>                   AT+SYST:W000
 
 `W000` = éxito, `W001` = fallo (según manual EyBond).
 
-## Tramas binarias observadas (pendientes de decodificar)
+## Tramas binarias: Modbus RTU
 
-- Servidor → dongle, 8 bytes: p. ej. `04 03 4e 27 00 01 23 7c`.
-  Parece cabecera/ack con contador: `04 03 <n> <n> 00 01 <...>`.
-- Dongle → servidor: bloques variables (37 y 69 bytes en las capturas de
-  ejemplo), p. ej. `04 03 40 00 01 08 98 17 70 00 00 00 01 00 01 ...`.
-- Hipótesis: `04 03` = versión/tipo de frame; a continuación longitud y
-  payload con datos del inversor (posible mapa de registros tipo Modbus).
-  **A confirmar en F2.**
+Tras el handshake AT, el canal binario transporta **Modbus RTU estándar**
+(slave `0x04`, función `0x03`) entre la nube y el inversor; el dongle hace de
+puente TCP ↔ UART. Los CRC-16/MODBUS validan.
+
+- Petición del servidor, 8 bytes: p. ej. `04 03 4e 27 00 01 23 7c`
+  (`slave=4`, `fn=3`, inicio `0x4e27`, 1 registro, CRC `0x7c23`).
+- Respuesta del dongle: `04 03 <byte_count> <datos...> <crc>`; p. ej.
+  `04 03 02 ff ff 75 f4`.
+- Ver `docs/PROTOCOLOS_EYBOND.md` para las direcciones observadas y el parser
+  `solarhub_adapter_eybond::modbus`. El mapa de magnitudes por registro es el
+  trabajo pendiente de F2.
 
 ## Prueba de interceptación validada
 
