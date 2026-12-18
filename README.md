@@ -79,18 +79,23 @@ clientes externos vía `Authorization: Bearer <token>` o `?token=<token>`.
 ## Dashboard
 
 - **Login por sesión** (cookie `HttpOnly`) cuando se configura
-  `SOLARHUB_AUTH_PASSWORD`; botón de salida y pantalla de acceso integrada.
+  `SOLARHUB_AUTH_PASSWORD`; botón de salida y pantalla de acceso rediseñada.
+- **Navegación por vistas**: Resumen, Histórico, Alarmas y Dispositivos.
 - **Diagrama de flujo de energía**: Solar, Red, Batería, Inversor y Consumo con
   flechas animadas según la dirección real de la energía, potencias, SOC,
   modo, temperaturas, totales de energía y **tiempo restante estimado de carga
   o descarga** (usa `battery_capacity_ah`/`battery_capacity_kwh`, SOC y
-  potencia/corriente).
-- **KPIs** de batería, solar, consumo, red, temperatura y salida AC.
-- **Gráfico histórico** interactivo con selector de métrica (consumo, solar,
-  batería, red, SOC, temperatura) y rangos 1 h / 24 h / 7 d / 30 d.
-- **Panel de alarmas** activas y eventos recientes.
+  potencia/corriente). En móvil se muestra una versión en tarjetas adaptada.
+- **Tarjeta de batería** con anillo SOC, estado, ETA, tensión y corriente.
+- **KPIs** de solar, consumo, red, inversor, temperatura y salida AC.
+- **Gráfico histórico** interactivo con tooltip, selector de métrica (consumo,
+  solar, batería, red, SOC, temperatura), rangos 1 h / 24 h / 7 d / 30 d y
+  estadísticas de actual/mínimo/máximo/media.
+- **Panel de alarmas** activas y línea temporal de eventos.
+- **Vista de dispositivos y adaptadores** con estado y capacidades.
 - **Tabla de todas las lecturas** con etiquetas legibles y unidades.
-- Diseño responsive con tema claro/oscuro automático.
+- Actualización en vivo por SSE (con polling de respaldo), tema claro/oscuro
+  persistente y diseño responsive.
 
 ## Modos del adaptador EyBond
 
