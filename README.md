@@ -51,14 +51,16 @@ La imagen se publica en GitHub Container Registry:
 
 ```bash
 cp .env.example .env
-mkdir -p data   # el contenedor escribe como uid 1000
 docker compose pull
 docker compose up -d
 docker compose logs -f hub
 ```
 
 `docker-compose.yml` usa por defecto `ghcr.io/mort87/solarhub:latest` y monta
-`./data` para escribir el log de tramas `data/raw.jsonl`.
+`./data` para escribir el log de tramas `data/raw.jsonl`. El contenedor corre
+como uid 1000 (`hub`): el directorio `data/` del repo ya existe con esa
+propiedad habitual (si tu usuario local no es 1000, ajusta permisos o usa un
+volumen con esa propiedad).
 
 Para trabajar con una build local:
 

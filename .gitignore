@@ -5,7 +5,8 @@
 *.db-shm
 
 # capturas y datos
-data/
+data/*
+!data/.gitkeep
 captures/
 *.jsonl
 *.pcap
