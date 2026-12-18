@@ -124,6 +124,18 @@ fn validate_and_decode(body: &[u8]) -> Result<ModbusRtuFrame, ModbusError> {
     }
 }
 
+/// Construye una petición Modbus RTU de lectura (FC03/FC04) con su CRC.
+pub fn build_read_request(slave: u8, function: u8, start: u16, count: u16) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(8);
+    frame.push(slave);
+    frame.push(function);
+    frame.extend_from_slice(&start.to_be_bytes());
+    frame.extend_from_slice(&count.to_be_bytes());
+    let crc = crc16_modbus(&frame);
+    frame.extend_from_slice(&crc.to_le_bytes());
+    frame
+}
+
 /// Intenta extraer una **petición** Modbus RTU completa del principio de `buf`.
 ///
 /// `Ok(None)` indica que faltan bytes; `Err` indica que el inicio no es una
@@ -189,6 +201,18 @@ mod tests {
             .step_by(2)
             .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex"))
             .collect()
+    }
+
+    #[test]
+    fn construye_peticion() {
+        let frame = build_read_request(4, 3, 20007, 1);
+        assert_eq!(frame, hex("04034e270001237c"));
+        assert_eq!(parse_frame(&frame).unwrap(), ModbusRtuFrame::Request {
+            slave: 4,
+            function: 3,
+            start: 20007,
+            count: 1
+        });
     }
 
     #[test]

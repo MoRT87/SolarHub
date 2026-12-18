@@ -1,0 +1,12 @@
+{
+  "name": "deye_lv",
+  "brand": "Deye",
+  "model": "SUN-5K-SG03LP1-EU",
+  "slave": 1,
+  "registers": [
+    { "key": "grid_voltage_v", "register": 150, "scale": 10 },
+    { "key": "load_power_w", "register": 178, "scale": 1 },
+    { "key": "battery_voltage_v", "register": 183, "scale": 100 },
+    { "key": "battery_soc_pct", "register": 184, "scale": 1 }
+  ]
+}

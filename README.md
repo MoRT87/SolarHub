@@ -6,10 +6,10 @@ con inversores que usan un dongle **EyBond** (por ejemplo, MUST y otros
 compatibles) y está diseñado para añadir más marcas mediante adaptadores
 enchufables.
 
-> Estado: **F0–F2 implementados y F3 MVP** (relay TCP, decodificación MUST
-> PV/PH18/PV3900 a medidas normalizadas, SQLite WAL, API REST/SSE y dashboard
-> web mínimo). Pendiente: validación en campo 24 h, MQTT opcional (F3) y
-> F4–F6. Ver [`PLAN.md`](PLAN.md).
+> Estado: **F0–F6 MVP implementados**: relay/servidor local EyBond,
+> decodificación MUST, SQLite/API/dashboard, adaptadores PI30 y Modbus TCP,
+> control, alarmas y automatizaciones. Pendiente la validación con hardware
+> real (F1/F2/F4/F5/F6) y MQTT opcional. Ver [`PLAN.md`](PLAN.md).
 
 ## Objetivo
 
@@ -67,6 +67,39 @@ ajusta permisos o usa un volumen con esa propiedad).
 Dashboard: `http://<host>:8000/` (si se define `SOLARHUB_API_TOKEN`, añadir
 `?token=<token>` o usar `Authorization: Bearer <token>` en la API).
 
+## Modos del adaptador EyBond
+
+- `SOLARHUB_MODE=relay` (por defecto): relay transparente hacia la nube,
+  captura cruda (`data/raw.jsonl`) y medidas (`data/decoded.jsonl`).
+- `SOLARHUB_MODE=local`: servidor EyBond local puro; el hub hace el handshake
+  AT y sondea los bloques Modbus al dongle sin salir a internet. Ajustar
+  `SOLARHUB_POLL_INTERVAL_SECS` (por defecto 60 s).
+
+## Dispositivos adicionales (F5)
+
+Copiar [`devices.example.json`](devices.example.json) a `data/devices.json` y
+adaptar direcciones/perfiles. Soporta:
+
+- `adapter: "pi30"`: protocolo ASCII PI30/PI18 sobre TCP
+  (`address: "host:8899"`), lectura `QPIGS` + `QMOD`.
+- `adapter: "modbus"`: Modbus TCP genérico con perfil JSON embebido o
+  `profile_file` (ver [`profiles/deye_lv.json`](profiles/deye_lv.json));
+  soporta registros u16/s16/u32/s32 y escritura FC06 en registros marcados
+  `"writable": true`.
+
+## Alarmas, control y automatizaciones (F6)
+
+- Alarmas: copiar [`alarms.example.json`](alarms.example.json) a
+  `data/alarms.json`. Reglas por umbral (`gt/ge/lt/le/eq/ne`), pérdida de datos
+  (`data_loss_seconds`) y webhook HTTP opcional (`webhook_url`, enviado con
+  `curl`).
+- Automatizaciones: copiar [`automations.example.json`](automations.example.json)
+  a `data/automations.json`. Condición sobre métrica → acción `log` o `write`
+  en un adaptador controlable, con `cooldown_seconds`.
+- API de control: `POST /api/v1/devices/{id}/write` con
+  `{"key":"...","value":"..."}` (solo adaptadores con `control: true`).
+- API de estado: `GET /api/v1/adapters`, `GET /api/v1/alarms`.
+
 Para trabajar con una build local:
 
 ```bash
@@ -87,7 +120,15 @@ SOLARHUB_IMAGE=solarhub:local docker compose up -d
   (`/api/v1/health`, `/api/v1/devices`, `/latest`, `/series`), SSE
   (`/api/v1/events`), token opcional y dashboard web en `/`. MQTT opcional
   pendiente.
-- **F4–F6**: pendientes.
+- **F4**: servidor EyBond local puro (`--mode local`) con handshake AT,
+  sondeo Modbus y heartbeat; probado con dongle simulado.
+- **F5**: adaptadores `pi30` y `modbus` (Modbus TCP con perfiles JSON) y carga
+  de `data/devices.json`; probado con servidores simulados. Validación con
+  hardware real pendiente.
+- **F6 MVP**: control por API (`POST .../write`), alarmas por umbral y pérdida
+  de datos con webhook opcional, automatizaciones básicas y panel de alarmas.
+- **Pendiente**: validación en campo 24 h, MQTT opcional con autodescubrimiento
+  HA y pulido del dashboard.
 
 ## Uso en desarrollo
 
@@ -102,11 +143,12 @@ cargo run -p solarhub -- --raw-log data/raw.jsonl
 cargo run -p solarhub-capture -- --listen 0.0.0.0:18899 --out captures/capture.jsonl
 ```
 
-Opciones del relay: `--raw-log`, `--decoded-log`, `--device-id`, `--db`,
-`--api-listen`, `--api-token`, `--api-disable`, `--primary-listen`,
-`--primary-upstream`, `--secondary-listen`, `--secondary-upstream`,
-`--secondary-disable`. También se pueden configurar con variables `SOLARHUB_*`
-(ver `.env.example`).
+Opciones del relay: `--mode`, `--raw-log`, `--decoded-log`, `--device-id`,
+`--db`, `--api-listen`, `--api-token`, `--api-disable`, `--devices-config`,
+`--alarms-config`, `--automations-config`, `--poll-interval-secs`,
+`--primary-listen`, `--primary-upstream`, `--secondary-listen`,
+`--secondary-upstream`, `--secondary-disable`. También se pueden configurar con
+variables `SOLARHUB_*` (ver `.env.example`).
 
 ## Imagen Docker
 

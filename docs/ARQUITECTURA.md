@@ -147,7 +147,9 @@ agregados horarios permanentes.
 - `GET /api/v1/devices/{id}/latest`
 - `GET /api/v1/devices/{id}/series?from=&to=&fields=&step=1m|1h`
 - `GET /api/v1/devices/{id}/raw?limit=`
-- `POST /api/v1/devices` (alta de adaptador/transporte)
+- `POST /api/v1/devices/{id}/write` (control en adaptadores con `control`)
+- `GET /api/v1/adapters` (adaptadores registrados)
+- `GET /api/v1/alarms` (alarmas activas + eventos recientes)
 - `WS /api/v1/live`
 - `GET /api/v1/health`
 - MQTT: `solarhub/<device_id>/state` (JSON) + `homeassistant/...` discovery.

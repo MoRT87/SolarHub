@@ -10,3 +10,5 @@ chrono.workspace = true
 serde.workspace = true
 solarhub-core = { path = "../../core" }
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true

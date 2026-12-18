@@ -6,4 +6,4 @@ pub mod store;
 
 pub use adapter::{Adapter, Capabilities};
 pub use model::{Measurement, MetricValue, RawInfo};
-pub use store::{DeviceInfo, Store};
+pub use store::{DeviceInfo, EventRecord, Store};

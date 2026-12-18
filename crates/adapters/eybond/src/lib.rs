@@ -5,12 +5,15 @@
 //! En F1 separamos líneas AT y volcamos el resto como binario; en F2 se
 //! decodifican las tramas Modbus (`modbus`).
 
+pub mod local;
 pub mod modbus;
 pub mod must;
 pub mod parser;
 
+pub use local::{run_local_server, LocalServerConfig, POLL_BLOCKS};
 pub use modbus::{
-    crc16_modbus, parse_frame, try_take_request, try_take_response, ModbusError, ModbusRtuFrame,
+    build_read_request, crc16_modbus, parse_frame, try_take_request, try_take_response,
+    ModbusError, ModbusRtuFrame,
 };
 pub use must::{decode_registers, MustSession, DECODER_NAME};
 pub use parser::{EyebondSniffer, ParsedChunk, StreamKind};

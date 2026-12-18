@@ -5,21 +5,26 @@ use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use solarhub_core::{Measurement, Store};
 use std::convert::Infallible;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 
+use crate::alarms::AlarmEngine;
+use crate::AdapterMap;
+
 #[derive(Clone)]
 pub struct ApiState {
     pub store: Arc<Store>,
     pub token: Option<String>,
     pub events: broadcast::Sender<Measurement>,
+    pub adapters: AdapterMap,
+    pub alarms: Arc<AlarmEngine>,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -29,6 +34,9 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/v1/devices", get(list_devices))
         .route("/api/v1/devices/{id}/latest", get(latest))
         .route("/api/v1/devices/{id}/series", get(series))
+        .route("/api/v1/devices/{id}/write", post(write_register))
+        .route("/api/v1/adapters", get(list_adapters))
+        .route("/api/v1/alarms", get(list_alarms))
         .route("/api/v1/events", get(events))
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
         .with_state(state)
@@ -126,6 +134,77 @@ async fn series(
         .series(&id, q.from.as_deref(), q.to.as_deref(), q.limit)
     {
         Ok(samples) => Json(json!({ "device_id": id, "samples": samples })).into_response(),
+        Err(e) => internal_error(e),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct WriteRequest {
+    key: String,
+    value: String,
+}
+
+async fn write_register(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Json(req): Json<WriteRequest>,
+) -> Response {
+    let Some(adapter) = state.adapters.get(&id).cloned() else {
+        return error_response(
+            StatusCode::NOT_FOUND,
+            "dispositivo sin adaptador controlable",
+        );
+    };
+    if !adapter.capabilities().control {
+        return error_response(StatusCode::BAD_REQUEST, "el adaptador es solo lectura");
+    }
+    match adapter.write(&req.key, &req.value).await {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "device_id": id,
+            "key": req.key,
+            "value": req.value,
+        }))
+        .into_response(),
+        Err(e) => error_response(StatusCode::BAD_REQUEST, e.to_string()),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct AdapterInfo {
+    id: String,
+    name: &'static str,
+    brands: &'static [&'static str],
+    read: bool,
+    control: bool,
+}
+
+async fn list_adapters(State(state): State<ApiState>) -> Json<Value> {
+    let mut list: Vec<AdapterInfo> = state
+        .adapters
+        .iter()
+        .map(|(id, a)| {
+            let caps = a.capabilities();
+            AdapterInfo {
+                id: id.clone(),
+                name: a.name(),
+                brands: a.brands(),
+                read: caps.read,
+                control: caps.control,
+            }
+        })
+        .collect();
+    list.sort_by(|a, b| a.id.cmp(&b.id));
+    Json(json!({ "adapters": list }))
+}
+
+async fn list_alarms(State(state): State<ApiState>) -> Response {
+    match state.store.list_events(100) {
+        Ok(events) => Json(json!({
+            "active": state.alarms.active(),
+            "events": events,
+        }))
+        .into_response(),
         Err(e) => internal_error(e),
     }
 }

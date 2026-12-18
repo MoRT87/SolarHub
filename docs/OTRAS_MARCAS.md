@@ -53,11 +53,28 @@ pub trait Adapter: Send + Sync {
 | **APIs de nube** | Growatt, SolarEdge, Fronius, Victron VRM | Solo como último recurso; depende de credenciales y cambios del fabricante. |
 | **MQTT genérico** | gateways propios, ESPHome, Tasmota | El hub se suscribe y normaliza. |
 
+## Implementados
+
+- **`solarhub-adapter-eybond`** (`crates/adapters/eybond`): relay/servidor
+  local EyBond + Modbus RTU + mapa MUST PV/PH18/PV3900.
+- **`solarhub-adapter-pi30`** (`crates/adapters/pi30`): protocolo ASCII
+  PI30/PI18 (Axpert/MUST/PowMr/Mecer/EASUN) sobre TCP, `QPIGS` + `QMOD`.
+  Pendiente validar con hardware real y añadir soporte serial directo.
+- **`solarhub-adapter-modbus`** (`crates/adapters/modbus`): Modbus TCP genérico
+  con perfiles JSON (`devices.json` / `profile_file`) y escritura FC06 en
+  registros `writable`. Perfil de ejemplo experimental:
+  `profiles/deye_lv.json`.
+
+Los adaptadores se cargan desde `data/devices.json` (ver
+`devices.example.json`) y emiten `Measurement` al mismo almacén/API/dashboard.
+El control se expone en `POST /api/v1/devices/{id}/write` y las
+automatizaciones pueden escribir en adaptadores con `control: true`.
+
 ## Prioridad sugerida de adaptadores
 
-1. `eybond` — inversores con dongle EyBond (relay primero, local después).
-2. `pi30` por RS485/USB — vía alternativa y toda la familia
-   Axpert/PowMr/MUST; permite control fiable.
+1. `eybond` — inversores con dongle EyBond (relay o modo local).
+2. `pi30` por RS485/USB — misma familia Axpert/MUST/PowMr; permite control
+   fiable (implementado sobre TCP; falta serial directo).
 3. `modbus-rtu` genérico + mapa Deye (muy extendido en España) o Growatt.
 4. `solarman-v5` o `mqtt` para validar integración de terceros.
 

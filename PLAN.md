@@ -29,7 +29,13 @@ EyBond (dongle WFBLE.DTU.Module, habitual en MUST y otras marcas).
   PV/PH18/PV3900 decodificado a modelo canónico y tests con fixture.
 - 🟡 **F3** — SQLite WAL, API REST, SSE, token opcional y dashboard mínimo
   implementados; falta MQTT opcional y pulir el dashboard.
-- ⬜ F4–F6.
+- ✅ **F4** — servidor EyBond local puro (`--mode local`), handshake AT, sondeo
+  Modbus RTU y heartbeat; probado con dongle simulado.
+- ✅ **F5** — adaptadores PI30 y Modbus TCP genérico con perfiles JSON,
+  registro por `devices.json`; probado con servidores simulados (hardware real
+  pendiente).
+- ✅ **F6 MVP** — control API, alarmas (umbral + pérdida de datos + webhook),
+  automatizaciones básicas; probado con mocks.
 
 ## Fases
 
@@ -104,33 +110,43 @@ consultables por API con token.
 
 ### F4 — Modo local puro (≈ 1–2 días, opcional)
 
-- Una vez entendido el protocolo, el servicio puede hacer de **servidor EyBond
-  falso** y atender al dongle sin internet (responder los AT conocidos:
-  `DTUPN?`, `ATVER?`, `FWVER?`, `WFSS?`, `BTSSS?`, `CLDSRVHOST1?`, `SYST=`,
-  `UART?`, `ENUPMODE?`, `LEDCTR=` y los acks binarios).
-- Conmutar entre `relay` (nube + local) y `local` (solo local) por configuración.
+- `SOLARHUB_MODE=local`: el hub hace de servidor EyBond, contesta/realiza el
+  handshake AT (`DTUPN`, `ATVER`, `FWVER`, `WFSS`, `BTSSS`, `CLDSRVHOST1`,
+  `UART`, `ENUPMODE`, `SYST`, `HTBT`) y sondea los bloques Modbus RTU al dongle
+  (`crates/adapters/eybond/src/local.rs`).
+- No requiere conexión a internet; el dongle solo necesita WiFi local.
+- Probado con un dongle simulado; falta validar con el dongle real (apuntar
+  `AT+CLDSRVHOST1` al hub o `dst-nat`).
 
-**Aceptación**: con la WAN cortada, el inversor sigue reportando al servicio.
+**Aceptación**: con la WAN cortada, el inversor sigue reportando al servicio
+[pendiente de validación con hardware].
 
 ### F5 — Segundo adaptador / multi-marca (≈ 2–3 días)
 
-- `trait Adapter` formal en `crates/core` y registro de adaptadores.
-- Primer adaptador adicional: **Modbus RS485** (`tokio-serial` +
-  `tokio-modbus`) con mapa de registros por modelo:
-  - MUST / Axpert / PowMr: PI30/PI18 por RS485/USB.
-  - Deye/Sunsynk, Growatt, Solis: Modbus RTU.
-  - Victron: Modbus TCP / MQTT / VRM.
-- Validar que añadir un adaptador no requiere tocar núcleo ni BD.
+- `trait Adapter` en `solarhub-core` y adaptadores enchufables:
+  - `solarhub-adapter-pi30`: codec PI30/PI18 (CRC XMODEM con ajuste), `QPIGS`
+    y `QMOD` sobre TCP (`crates/adapters/pi30`).
+  - `solarhub-adapter-modbus`: Modbus TCP genérico con perfiles JSON
+    (u16/s16/u32/s32, escritura FC06) (`crates/adapters/modbus`).
+- Configuración de dispositivos en `data/devices.json` (ver
+  `devices.example.json` y `profiles/deye_lv.json`).
+- Probado con servidores TCP simulados y en dashboard con múltiples
+  dispositivos; falta probar con hardware real.
 
 **Aceptación**: dos dispositivos de marcas distintas conviviendo en el mismo
-dashboard.
+dashboard [validado con mocks; pendiente hardware].
 
 ### F6 — Control, alarmas y automatización (≈ 1–2 días)
 
-- Escritura de parámetros (prioridad de salida, corriente de carga, etc.) solo
-  en adaptadores que lo soporten y con confirmación.
-- Alertas (Telegram/WhatsApp/email) por umbrales y por pérdida de datos.
-- Automatizaciones básicas (excedente PV → carga, etc.).
+- Control: `POST /api/v1/devices/{id}/write` para adaptadores con
+  `capabilities().control` (Modbus FC06 implementado).
+- Alarmas (`data/alarms.json`): reglas por umbral, pérdida de datos y webhook
+  HTTP opcional; API `/api/v1/alarms`.
+- Automatizaciones (`data/automations.json`): condición → acción `log`/`write`
+  con cooldown.
+- Dashboard muestra alarmas activas.
+- Probado con mocks; las escrituras reales sobre inversores deben validarse
+  antes de usarlas en producción.
 
 ## Reparto estimado
 

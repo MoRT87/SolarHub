@@ -9,7 +9,7 @@ COPY apps ./apps
 RUN cargo build --release -p solarhub -p solarhub-capture
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates curl \
     && adduser -D -u 1000 -h /data hub \
     && mkdir -p /data \
     && chown hub:hub /data

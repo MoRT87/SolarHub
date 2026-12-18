@@ -7,10 +7,13 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-stream = "0.3"
+async-trait.workspace = true
 axum = "0.8"
 chrono.workspace = true
 clap.workspace = true
 solarhub-adapter-eybond = { path = "../adapters/eybond" }
+solarhub-adapter-modbus = { path = "../adapters/modbus" }
+solarhub-adapter-pi30 = { path = "../adapters/pi30" }
 solarhub-core = { path = "../core" }
 solarhub-transport = { path = "../transport" }
 serde.workspace = true

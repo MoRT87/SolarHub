@@ -1,0 +1,31 @@
+{
+  "automations": [
+    {
+      "id": "log_surplus",
+      "device_id": "inverter-01",
+      "metric": "pv1_power_w",
+      "op": "gt",
+      "threshold": 2000,
+      "cooldown_seconds": 300,
+      "then": {
+        "type": "log",
+        "message": "Excedente PV superior a 2 kW"
+      }
+    },
+    {
+      "id": "example_write",
+      "enabled": false,
+      "device_id": "inverter-01",
+      "metric": "battery_soc_pct",
+      "op": "ge",
+      "threshold": 95,
+      "cooldown_seconds": 3600,
+      "then": {
+        "type": "write",
+        "device_id": "inverter-deye",
+        "key": "load_power_w",
+        "value": "500"
+      }
+    }
+  ]
+}

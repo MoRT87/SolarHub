@@ -28,6 +28,7 @@
 </header>
 <div id="err" class="err"></div>
 <div class="muted" id="status">cargando…</div>
+<div class="err" id="alarms"></div>
 <div class="cards" id="cards"></div>
 <svg class="chart" id="chart" viewBox="0 0 600 220" preserveAspectRatio="none"></svg>
 <h2>Última lectura</h2>
@@ -82,12 +83,16 @@ async function refresh() {
     if (current && devices.some(d => d.id === current)) sel.value = current;
 
     const id = sel.value;
-    const [latest, series] = await Promise.all([
+    const [latest, series, alarms] = await Promise.all([
       api(`/api/v1/devices/${encodeURIComponent(id)}/latest`),
       api(`/api/v1/devices/${encodeURIComponent(id)}/series`, { limit: "300" }),
+      api("/api/v1/alarms"),
     ]);
     renderLatest(latest);
     renderChart(series.samples || []);
+    const active = (alarms.active || []).filter(a => a.device_id === id || !a.device_id);
+    $("alarms").innerHTML = active.map(a =>
+      `⚠ ${a.severity}: ${a.message} <span class="muted">(${a.rule})</span>`).join("<br>");
     $("status").textContent = `Actualizado ${new Date().toLocaleTimeString()} · ${id}`;
   } catch (e) { showErr(e); }
 }

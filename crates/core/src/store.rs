@@ -21,6 +21,17 @@ pub struct DeviceInfo {
     pub last_seen: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventRecord {
+    pub id: i64,
+    pub ts: String,
+    pub device_id: String,
+    pub rule: String,
+    pub severity: String,
+    pub message: String,
+    pub state: String,
+}
+
 pub struct Store {
     conn: Mutex<Connection>,
 }
@@ -77,6 +88,18 @@ impl Store {
               ON samples(device_id, ts);
             CREATE INDEX IF NOT EXISTS ix_raw_frames_dev_ts
               ON raw_frames(device_id, ts);
+
+            CREATE TABLE IF NOT EXISTS alarm_events (
+              id INTEGER PRIMARY KEY,
+              ts TEXT NOT NULL,
+              device_id TEXT NOT NULL,
+              rule TEXT NOT NULL,
+              severity TEXT NOT NULL,
+              message TEXT NOT NULL,
+              state TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_alarm_events_ts
+              ON alarm_events(ts);
             "#,
         )
         .context("inicializando esquema SQLite")?;
@@ -144,6 +167,55 @@ impl Store {
         let sample_id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(sample_id)
+    }
+
+    /// Registra un evento de alarma/automatización.
+    pub fn insert_event(
+        &self,
+        device_id: &str,
+        rule: &str,
+        severity: &str,
+        message: &str,
+        state: &str,
+    ) -> Result<i64> {
+        let conn = self.conn.lock().expect("mutex SQLite envenenado");
+        conn.execute(
+            "INSERT INTO alarm_events (ts, device_id, rule, severity, message, state)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                Utc::now().to_rfc3339(),
+                device_id,
+                rule,
+                severity,
+                message,
+                state
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    pub fn list_events(&self, limit: usize) -> Result<Vec<EventRecord>> {
+        let conn = self.conn.lock().expect("mutex SQLite envenenado");
+        let mut stmt = conn.prepare(
+            "SELECT id, ts, device_id, rule, severity, message, state
+             FROM alarm_events ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 1000) as i64], |r| {
+            Ok(EventRecord {
+                id: r.get(0)?,
+                ts: r.get(1)?,
+                device_id: r.get(2)?,
+                rule: r.get(3)?,
+                severity: r.get(4)?,
+                message: r.get(5)?,
+                state: r.get(6)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
     }
 
     pub fn list_devices(&self) -> Result<Vec<DeviceInfo>> {

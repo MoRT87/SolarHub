@@ -1,0 +1,23 @@
+{
+  "webhook_url": "http://192.168.1.10:8080/alert",
+  "data_loss_seconds": 900,
+  "rules": [
+    {
+      "id": "battery_low",
+      "device_id": "inverter-01",
+      "metric": "battery_voltage_v",
+      "op": "lt",
+      "threshold": 47.0,
+      "severity": "warning",
+      "message": "Batería por debajo de 47 V"
+    },
+    {
+      "id": "inverter_hot",
+      "metric": "temperature_c",
+      "op": "gt",
+      "threshold": 65.0,
+      "severity": "critical",
+      "message": "Temperatura del inversor alta"
+    }
+  ]
+}

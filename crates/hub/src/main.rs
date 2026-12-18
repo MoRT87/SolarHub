@@ -1,30 +1,48 @@
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use solarhub_adapter_eybond::{
-    try_take_request, try_take_response, EyebondSniffer, MustSession, ParsedChunk, StreamKind,
+    run_local_server, try_take_request, try_take_response, EyebondSniffer, LocalServerConfig,
+    MustSession, ParsedChunk, StreamKind,
 };
-use solarhub_core::{Measurement, Store};
+use solarhub_adapter_modbus::{ModbusProfile, ModbusTcpAdapter};
+use solarhub_adapter_pi30::Pi30Adapter;
+use solarhub_core::{Adapter, Measurement, Store};
 use solarhub_transport::{run_relay, Direction, RawEvent, RelayEndpoint};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{info, warn};
 
+mod alarms;
 mod api;
+mod automations;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Mode {
+    /// Relay transparente hacia la nube EyBond + captura local.
+    Relay,
+    /// Servidor EyBond local puro (sondea al dongle sin nube).
+    Local,
+}
 
 #[derive(Debug, Parser)]
 #[command(
     name = "solarhub",
     version,
-    about = "Relay EyBond + decodificación MUST PV/PH18"
+    about = "Relay/servidor local EyBond + decodificación MUST + API"
 )]
 struct Args {
-    /// Fichero JSONL donde se guardan las tramas observadas.
+    /// Modo de funcionamiento del adaptador EyBond.
+    #[arg(long, env = "SOLARHUB_MODE", value_enum, default_value_t = Mode::Relay)]
+    mode: Mode,
+
+    /// Fichero JSONL donde se guardan las tramas observadas (modo relay).
     #[arg(long, env = "SOLARHUB_RAW_LOG", default_value = "data/raw.jsonl")]
     raw_log: PathBuf,
 
@@ -50,23 +68,122 @@ struct Args {
     #[arg(long, env = "SOLARHUB_API_DISABLE", default_value_t = false)]
     api_disable: bool,
 
-    /// Escucha del puerto primario (el router redirige aquí 18899).
+    /// Escucha del puerto primario (18899).
     #[arg(long, env = "SOLARHUB_PRIMARY_LISTEN", default_value = "0.0.0.0:18899")]
     primary_listen: SocketAddr,
-    /// Upstream real del puerto primario.
+    /// Upstream real del puerto primario (solo modo relay).
     #[arg(long, env = "SOLARHUB_PRIMARY_UPSTREAM", default_value = "iot.eybond.com:18899")]
     primary_upstream: String,
 
     /// Escucha del puerto secundario (38899).
     #[arg(long, env = "SOLARHUB_SECONDARY_LISTEN", default_value = "0.0.0.0:38899")]
     secondary_listen: SocketAddr,
-    /// Upstream real del puerto secundario.
+    /// Upstream real del puerto secundario (solo modo relay).
     #[arg(long, env = "SOLARHUB_SECONDARY_UPSTREAM", default_value = "iot3.eybond.com:38899")]
     secondary_upstream: String,
 
     /// Desactiva el segundo listener.
     #[arg(long, env = "SOLARHUB_SECONDARY_DISABLE", default_value_t = false)]
     secondary_disable: bool,
+
+    /// Intervalo de sondeo en modo local (segundos).
+    #[arg(long, env = "SOLARHUB_POLL_INTERVAL_SECS", default_value_t = 60)]
+    poll_interval_secs: u64,
+
+    /// Fichero JSON de dispositivos adicionales (adaptadores PI30/Modbus).
+    #[arg(long, env = "SOLARHUB_DEVICES_CONFIG", default_value = "data/devices.json")]
+    devices_config: PathBuf,
+
+    /// Fichero JSON de reglas de alarma y webhook opcional.
+    #[arg(long, env = "SOLARHUB_ALARMS_CONFIG", default_value = "data/alarms.json")]
+    alarms_config: PathBuf,
+
+    /// Fichero JSON de automatizaciones.
+    #[arg(long, env = "SOLARHUB_AUTOMATIONS_CONFIG", default_value = "data/automations.json")]
+    automations_config: PathBuf,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct DevicesFile {
+    #[serde(default)]
+    devices: Vec<DeviceCfg>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DeviceCfg {
+    id: String,
+    adapter: String,
+    address: String,
+    #[serde(default)]
+    poll_interval_secs: Option<u64>,
+    #[serde(default)]
+    brand: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    profile_file: Option<String>,
+    #[serde(default)]
+    profile: Option<serde_json::Value>,
+}
+
+pub type AdapterMap = Arc<HashMap<String, Arc<dyn Adapter>>>;
+
+fn load_adapters(path: &std::path::Path) -> AdapterMap {
+    let mut map: HashMap<String, Arc<dyn Adapter>> = HashMap::new();
+    if !path.exists() {
+        return Arc::new(map);
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            warn!(path = %path.display(), error = %e, "no se pudo leer devices config");
+            return Arc::new(map);
+        }
+    };
+    let cfg: DevicesFile = match serde_json::from_str(&text) {
+        Ok(c) => c,
+        Err(e) => {
+            warn!(path = %path.display(), error = %e, "devices config inválido");
+            return Arc::new(map);
+        }
+    };
+    for d in cfg.devices {
+        let interval = Duration::from_secs(d.poll_interval_secs.unwrap_or(60).max(1));
+        match d.adapter.as_str() {
+            "pi30" => {
+                let mut a = Pi30Adapter::new(&d.id, &d.address, interval);
+                if let Some(b) = d.brand {
+                    a.brand = b;
+                }
+                if let Some(m) = d.model {
+                    a.model = m;
+                }
+                info!(id = %d.id, adapter = "pi30", address = %d.address, "adaptador registrado");
+                map.insert(d.id.clone(), Arc::new(a));
+            }
+            "modbus" => {
+                let profile: Result<ModbusProfile, String> = if let Some(p) = d.profile {
+                    serde_json::from_value(p).map_err(|e| e.to_string())
+                } else if let Some(file) = d.profile_file {
+                    std::fs::read_to_string(&file)
+                        .map_err(|e| e.to_string())
+                        .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+                } else {
+                    Err("falta profile o profile_file".to_string())
+                };
+                match profile {
+                    Ok(profile) => {
+                        let a = ModbusTcpAdapter::new(&d.id, &d.address, profile, interval);
+                        info!(id = %d.id, adapter = "modbus", address = %d.address, "adaptador registrado");
+                        map.insert(d.id.clone(), Arc::new(a));
+                    }
+                    Err(e) => warn!(id = %d.id, error = %e, "perfil Modbus inválido"),
+                }
+            }
+            other => warn!(id = %d.id, adapter = other, "adaptador desconocido"),
+        }
+    }
+    Arc::new(map)
 }
 
 /// Registro JSONL de una trama/porción observada.
@@ -166,7 +283,7 @@ fn process_c2s(
     data: &[u8],
     ts: DateTime<Utc>,
     device_id: &str,
-) -> Vec<solarhub_core::Measurement> {
+) -> Vec<Measurement> {
     let mut out = Vec::new();
     let mut buf = std::mem::take(&mut state.c2s);
     buf.extend_from_slice(data);
@@ -229,22 +346,25 @@ async fn main() -> anyhow::Result<()> {
 
     let args = Args::parse();
 
-    let mut writer = open_log(&args.raw_log)?;
+    let mut raw_writer = Some(open_log(&args.raw_log)?);
     info!(raw_log = %args.raw_log.display(), "log de tramas abierto");
-
     let mut decoded_writer = open_log(&args.decoded_log)?;
     info!(
         decoded_log = %args.decoded_log.display(),
         device_id = %args.device_id,
+        mode = ?args.mode,
         "log de medidas decodificadas abierto"
     );
 
     let store = Arc::new(Store::open(&args.db)?);
     info!(db = %args.db.display(), "almacén SQLite abierto");
 
-    let (event_tx, _) = broadcast::channel::<Measurement>(256);
+    let adapters = load_adapters(&args.devices_config);
+    let alarms = alarms::AlarmEngine::load(&args.alarms_config);
+    let automations = automations::AutomationEngine::load(&args.automations_config);
 
-    let (tx, mut rx) = mpsc::channel::<RawEvent>(1024);
+    let (event_tx, _) = broadcast::channel::<Measurement>(256);
+    let (measurement_tx, mut measurement_rx) = mpsc::channel::<Measurement>(1024);
 
     let mut tasks = Vec::new();
 
@@ -260,6 +380,8 @@ async fn main() -> anyhow::Result<()> {
                 Some(args.api_token.clone())
             },
             events: event_tx.clone(),
+            adapters: adapters.clone(),
+            alarms: alarms.clone(),
         };
         let app = api::router(state);
         info!(listen = %args.api_listen, auth = !args.api_token.is_empty(), "API/dashboard escuchando");
@@ -270,90 +392,167 @@ async fn main() -> anyhow::Result<()> {
         }));
     }
 
-    {
-        let tx = tx.clone();
-        let ep = RelayEndpoint {
-            listen: args.primary_listen,
-            upstream: args.primary_upstream.clone(),
-        };
-        tasks.push(tokio::spawn(async move {
-            if let Err(e) = run_relay(ep, tx).await {
-                warn!(error = %e, "relay primario terminó");
+    // Persistencia: SQLite + SSE + JSONL + alarmas + automatizaciones.
+    let store_persist = store.clone();
+    let event_tx_persist = event_tx.clone();
+    let alarms_persist = alarms.clone();
+    let automations_persist = automations.clone();
+    let adapters_persist = adapters.clone();
+    let persist = tokio::spawn(async move {
+        while let Some(m) = measurement_rx.recv().await {
+            if let Err(e) = store_persist.insert_sample(&m) {
+                warn!(error = %e, "error guardando muestra en SQLite");
             }
-        }));
-    }
-
-    if !args.secondary_disable {
-        let tx = tx.clone();
-        let ep = RelayEndpoint {
-            listen: args.secondary_listen,
-            upstream: args.secondary_upstream.clone(),
-        };
-        tasks.push(tokio::spawn(async move {
-            if let Err(e) = run_relay(ep, tx).await {
-                warn!(error = %e, "relay secundario terminó");
-            }
-        }));
-    }
-
-    drop(tx);
-
-    let device_id = args.device_id.clone();
-    let store_consumer = store.clone();
-    // Consumidor: guarda crudos, decodifica Modbus MUST y persiste en SQLite.
-    let mut sniffers: HashMap<(u64, &'static str), EyebondSniffer> = HashMap::new();
-    let mut decoders: HashMap<u64, ConnDecoder> = HashMap::new();
-    let consumer = tokio::spawn(async move {
-        while let Some(ev) = rx.recv().await {
-            let key = (ev.conn_id, ev.direction.as_str());
-            let sniffer = sniffers.entry(key).or_default();
-            let chunks = sniffer.feed(&ev.data);
-            for chunk in &chunks {
-                let rec = to_record(&ev, chunk);
-                match serde_json::to_string(&rec) {
-                    Ok(line) => {
-                        if let Err(e) = writer.write_all(line.as_bytes()).await {
-                            warn!(error = %e, "error escribiendo JSONL de tramas");
-                        }
-                        let _ = writer.write_all(b"\n").await;
+            alarms_persist.on_measurement(&store_persist, &m).await;
+            automations_persist
+                .on_measurement(&store_persist, &adapters_persist, &m)
+                .await;
+            let _ = event_tx_persist.send(m.clone());
+            match serde_json::to_string(&m) {
+                Ok(line) => {
+                    if let Err(e) = decoded_writer.write_all(line.as_bytes()).await {
+                        warn!(error = %e, "error escribiendo JSONL de medidas");
                     }
-                    Err(e) => warn!(error = %e, "error serializando registro"),
+                    let _ = decoded_writer.write_all(b"\n").await;
                 }
-            }
-            let _ = writer.flush().await;
-
-            let state = decoders.entry(ev.conn_id).or_default();
-            let measurements = match ev.direction {
-                Direction::ServerToClient => {
-                    process_s2c(state, &ev.data);
-                    Vec::new()
-                }
-                Direction::ClientToServer => process_c2s(state, &ev.data, ev.ts, &device_id),
-            };
-            for m in measurements {
-                if let Err(e) = store_consumer.insert_sample(&m) {
-                    warn!(error = %e, "error guardando muestra en SQLite");
-                }
-                let _ = event_tx.send(m.clone());
-                match serde_json::to_string(&m) {
-                    Ok(line) => {
-                        if let Err(e) = decoded_writer.write_all(line.as_bytes()).await {
-                            warn!(error = %e, "error escribiendo JSONL de medidas");
-                        }
-                        let _ = decoded_writer.write_all(b"\n").await;
-                    }
-                    Err(e) => warn!(error = %e, "error serializando medida"),
-                }
+                Err(e) => warn!(error = %e, "error serializando medida"),
             }
             let _ = decoded_writer.flush().await;
         }
     });
+
+    match args.mode {
+        Mode::Relay => {
+            let mut writer = raw_writer.take().context("raw writer no disponible")?;
+            let (tx, mut rx) = mpsc::channel::<RawEvent>(1024);
+
+            {
+                let tx = tx.clone();
+                let ep = RelayEndpoint {
+                    listen: args.primary_listen,
+                    upstream: args.primary_upstream.clone(),
+                };
+                tasks.push(tokio::spawn(async move {
+                    if let Err(e) = run_relay(ep, tx).await {
+                        warn!(error = %e, "relay primario terminó");
+                    }
+                }));
+            }
+            if !args.secondary_disable {
+                let tx = tx.clone();
+                let ep = RelayEndpoint {
+                    listen: args.secondary_listen,
+                    upstream: args.secondary_upstream.clone(),
+                };
+                tasks.push(tokio::spawn(async move {
+                    if let Err(e) = run_relay(ep, tx).await {
+                        warn!(error = %e, "relay secundario terminó");
+                    }
+                }));
+            }
+            drop(tx);
+
+            let device_id = args.device_id.clone();
+            let measurements = measurement_tx.clone();
+            let mut sniffers: HashMap<(u64, &'static str), EyebondSniffer> = HashMap::new();
+            let mut decoders: HashMap<u64, ConnDecoder> = HashMap::new();
+            tasks.push(tokio::spawn(async move {
+                while let Some(ev) = rx.recv().await {
+                    let key = (ev.conn_id, ev.direction.as_str());
+                    let sniffer = sniffers.entry(key).or_default();
+                    let chunks = sniffer.feed(&ev.data);
+                    for chunk in &chunks {
+                        let rec = to_record(&ev, chunk);
+                        match serde_json::to_string(&rec) {
+                            Ok(line) => {
+                                if let Err(e) = writer.write_all(line.as_bytes()).await {
+                                    warn!(error = %e, "error escribiendo JSONL de tramas");
+                                }
+                                let _ = writer.write_all(b"\n").await;
+                            }
+                            Err(e) => warn!(error = %e, "error serializando registro"),
+                        }
+                    }
+                    let _ = writer.flush().await;
+
+                    let state = decoders.entry(ev.conn_id).or_default();
+                    let decoded = match ev.direction {
+                        Direction::ServerToClient => {
+                            process_s2c(state, &ev.data);
+                            Vec::new()
+                        }
+                        Direction::ClientToServer => {
+                            process_c2s(state, &ev.data, ev.ts, &device_id)
+                        }
+                    };
+                    for m in decoded {
+                        let _ = measurements.send(m).await;
+                    }
+                }
+            }));
+        }
+        Mode::Local => {
+            drop(raw_writer.take());
+            let poll = Duration::from_secs(args.poll_interval_secs.max(1));
+            let cfg = LocalServerConfig {
+                listen: args.primary_listen,
+                device_id: args.device_id.clone(),
+                poll_interval: poll,
+            };
+            {
+                let emit = measurement_tx.clone();
+                tasks.push(tokio::spawn(async move {
+                    if let Err(e) = run_local_server(cfg, emit).await {
+                        warn!(error = %e, "servidor local primario terminó");
+                    }
+                }));
+            }
+            if !args.secondary_disable {
+                let cfg2 = LocalServerConfig {
+                    listen: args.secondary_listen,
+                    device_id: args.device_id.clone(),
+                    poll_interval: poll,
+                };
+                let emit = measurement_tx.clone();
+                tasks.push(tokio::spawn(async move {
+                    if let Err(e) = run_local_server(cfg2, emit).await {
+                        warn!(error = %e, "servidor local secundario terminó");
+                    }
+                }));
+            }
+        }
+    }
+    // Adaptadores adicionales configurados (PI30, Modbus TCP…).
+    for (id, adapter) in adapters.iter() {
+        let adapter = adapter.clone();
+        let emit = measurement_tx.clone();
+        let id_log = id.clone();
+        tasks.push(tokio::spawn(async move {
+            if let Err(e) = adapter.run(emit).await {
+                warn!(device = %id_log, error = %e, "adaptador terminó");
+            }
+        }));
+    }
+
+    // Vigilancia de pérdida de datos (cada 30 s).
+    {
+        let alarms_bg = alarms.clone();
+        let store_bg = store.clone();
+        tasks.push(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                alarms_bg.check_data_loss(&store_bg).await;
+            }
+        }));
+    }
+
+    drop(measurement_tx);
 
     tokio::signal::ctrl_c().await?;
     info!("señal de parada recibida; cerrando");
     for t in tasks {
         t.abort();
     }
-    let _ = consumer.await;
+    let _ = tokio::time::timeout(Duration::from_secs(2), persist).await;
     Ok(())
 }

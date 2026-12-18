@@ -112,12 +112,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo run -p solarhub -- --raw-log data/raw.jsonl
 ```
 
-El binario `solarhub` lee `SOLARHUB_RAW_LOG`, `SOLARHUB_DECODED_LOG`,
-`SOLARHUB_DEVICE_ID`, `SOLARHUB_DB`, `SOLARHUB_API_LISTEN`,
-`SOLARHUB_API_TOKEN`, `SOLARHUB_API_DISABLE`, `SOLARHUB_PRIMARY_LISTEN`,
-`SOLARHUB_PRIMARY_UPSTREAM`, `SOLARHUB_SECONDARY_LISTEN`,
-`SOLARHUB_SECONDARY_UPSTREAM` y `SOLARHUB_SECONDARY_DISABLE` (o sus flags CLI
-equivalentes).
+El binario `solarhub` lee `SOLARHUB_MODE`, `SOLARHUB_RAW_LOG`,
+`SOLARHUB_DECODED_LOG`, `SOLARHUB_DEVICE_ID`, `SOLARHUB_DB`,
+`SOLARHUB_API_LISTEN`, `SOLARHUB_API_TOKEN`, `SOLARHUB_API_DISABLE`,
+`SOLARHUB_DEVICES_CONFIG`, `SOLARHUB_ALARMS_CONFIG`,
+`SOLARHUB_AUTOMATIONS_CONFIG`, `SOLARHUB_POLL_INTERVAL_SECS`,
+`SOLARHUB_PRIMARY_LISTEN`, `SOLARHUB_PRIMARY_UPSTREAM`,
+`SOLARHUB_SECONDARY_LISTEN`, `SOLARHUB_SECONDARY_UPSTREAM` y
+`SOLARHUB_SECONDARY_DISABLE` (o sus flags CLI equivalentes).
 
 ## Dockerfile (esquema)
 
@@ -131,7 +133,7 @@ COPY apps ./apps
 RUN cargo build --release -p solarhub -p solarhub-capture
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates \
+RUN apk add --no-cache ca-certificates curl \
     && adduser -D -u 1000 -h /data hub \
     && mkdir -p /data && chown hub:hub /data
 COPY --from=build /src/target/release/solarhub /usr/local/bin/solarhub
@@ -146,6 +148,7 @@ Notas:
 - `rust:alpine` compila contra **musl**; el binario enlaza dinámicamente contra
   `musl` (incluida en `alpine:3.22`), así que la imagen final no necesita
   librerías extra. Imagen resultante: ~15 MB.
+- `curl` en runtime se usa para el webhook HTTP opcional de alarmas.
 - `rusqlite` se compila con SQLite embebido (`bundled`) usando `build-base` y
   `musl-dev` de la etapa de compilación; no requiere paquetes extra en runtime.
 - Si se quisiera un binario 100 % estático (`scratch`), habría que usar

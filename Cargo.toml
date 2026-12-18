@@ -4,6 +4,8 @@ members = [
     "crates/core",
     "crates/transport",
     "crates/adapters/eybond",
+    "crates/adapters/pi30",
+    "crates/adapters/modbus",
     "crates/hub",
     "apps/capture",
 ]

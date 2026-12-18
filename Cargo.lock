@@ -823,6 +823,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-stream",
+ "async-trait",
  "axum",
  "chrono",
  "clap",
@@ -830,6 +831,8 @@ dependencies = [
  "serde",
  "serde_json",
  "solarhub-adapter-eybond",
+ "solarhub-adapter-modbus",
+ "solarhub-adapter-pi30",
  "solarhub-core",
  "solarhub-transport",
  "tokio",
@@ -846,6 +849,37 @@ dependencies = [
  "serde",
  "solarhub-core",
  "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "solarhub-adapter-modbus"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "serde",
+ "serde_json",
+ "solarhub-core",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "solarhub-adapter-pi30"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "serde",
+ "solarhub-core",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

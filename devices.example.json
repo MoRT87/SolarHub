@@ -1,0 +1,19 @@
+{
+  "devices": [
+    {
+      "id": "inverter-pi30",
+      "adapter": "pi30",
+      "address": "192.168.1.50:8899",
+      "poll_interval_secs": 30,
+      "brand": "MUST",
+      "model": "PI30"
+    },
+    {
+      "id": "inverter-deye",
+      "adapter": "modbus",
+      "address": "192.168.1.60:502",
+      "poll_interval_secs": 30,
+      "profile_file": "profiles/deye_lv.json"
+    }
+  ]
+}
