@@ -1704,22 +1704,38 @@ const CHART_METRICS = [
   { id: "pv", label: "Solar", color: "#fbbf24", unit: "W", get: pvPower },
   {
     id: "battery", label: "Batería", color: "#34d399", unit: "W",
-    // Dos series no negativas sobre el mismo eje positivo:
-    // Cargando = energía que entra en la batería (potencia raw negativa).
-    // Descargando = energía que sale de la batería (potencia raw positiva).
+    idleLabel: "En reposo",
+    // Dos series no negativas sobre el mismo eje positivo desde 0.
     multi: [
       {
         key: "charge", label: "Cargando", hint: "entra en la batería", color: "#34d399",
+        statLabel: "Máx. carga",
         get: m => { const b = batteryPower(m); return b === null ? null : Math.max(0, -b); },
       },
       {
         key: "discharge", label: "Descargando", hint: "sale de la batería", color: "#fb923c",
+        statLabel: "Máx. descarga",
         get: m => { const b = batteryPower(m); return b === null ? null : Math.max(0, b); },
       },
     ],
   },
-  { id: "grid", label: "Red", color: "#a78bfa", unit: "W", get: m => metricVal(m, "grid_power_w") },
-  { id: "soc", label: "SOC", color: "#22c55e", unit: "%", linear: true, get: m => metricVal(m, "battery_soc_pct") },
+  {
+    id: "grid", label: "Red", color: "#a78bfa", unit: "W",
+    idleLabel: "Sin intercambio",
+    multi: [
+      {
+        key: "import", label: "Importando", hint: "entra de la red", color: "#a78bfa",
+        statLabel: "Máx. importación",
+        get: m => { const g = metricVal(m, "grid_power_w"); return g === null ? null : Math.max(0, g); },
+      },
+      {
+        key: "export", label: "Exportando", hint: "sale a la red", color: "#38bdf8",
+        statLabel: "Máx. exportación",
+        get: m => { const g = metricVal(m, "grid_power_w"); return g === null ? null : Math.max(0, -g); },
+      },
+    ],
+  },
+  { id: "soc", label: "SOC", color: "#22c55e", unit: "%", linear: true, fixedMax: 100, get: m => metricVal(m, "battery_soc_pct") },
   { id: "temp", label: "Temperatura", color: "#fb7185", unit: "°C", get: m => metricVal(m, "temperature_c") },
 ];
 function fmtSignedPower(v) {
@@ -1761,6 +1777,22 @@ function smoothPath(points) {
   d += ` L${last[0].toFixed(1)},${last[1].toFixed(1)}`;
   return d;
 }
+// Devuelve los tramos contiguos con valor distinto de cero.
+function nonzeroRuns(values, eps) {
+  const runs = [];
+  let cur = null;
+  values.forEach((v, i) => {
+    if (Math.abs(v) >= eps) {
+      if (!cur) cur = [];
+      cur.push(i);
+    } else if (cur) {
+      runs.push(cur);
+      cur = null;
+    }
+  });
+  if (cur) runs.push(cur);
+  return runs;
+}
 function renderChart() {
   const def = CHART_METRICS.find(c => c.id === state.chartMetric) || CHART_METRICS[0];
   const samples = state.series || [];
@@ -1769,6 +1801,7 @@ function renderChart() {
   tooltip.classList.add("hidden");
   const legend = $("chart-legend");
   const isMulti = !!def.multi;
+  const eps = def.unit === "W" ? 0.5 : 0.05;
 
   const times = [], vals = [];
   samples.forEach(s => {
@@ -1791,7 +1824,7 @@ function renderChart() {
     legend.classList.remove("hidden");
     legend.innerHTML = def.multi.map(series =>
       `<span class="lg"><i style="background:${series.color}"></i>${series.label} (${series.hint})</span>`).join("") +
-      `<span class="muted small">Mismo eje positivo (W) · base en 0</span>`;
+      `<span class="muted small">Eje positivo (W) desde 0 · sin línea en 0</span>`;
   } else {
     legend.classList.add("hidden");
     legend.innerHTML = "";
@@ -1807,17 +1840,15 @@ function renderChart() {
   const W = 900, H = 360, padL = 66, padR = 22, padT = 22, padB = 40, baseY = H - padB;
   const tMin = times[0], tMax = times[n - 1];
   const allVals = vals.flat();
-  let vMin, vMax;
-  if (isMulti) {
-    vMin = 0;
+  // Todas las gráficas parten de 0 en el eje Y (la base es el eje X).
+  const vMin = 0;
+  let vMax;
+  if (def.fixedMax) {
+    vMax = def.fixedMax;
+  } else {
     vMax = Math.max(0, ...allVals);
     if (!(vMax > 0)) vMax = 1;
     vMax *= 1.12;
-  } else {
-    vMin = Math.min(...allVals);
-    vMax = Math.max(...allVals);
-    if (vMin === vMax) { vMin -= 1; vMax += 1; }
-    const span = vMax - vMin; vMin -= span * 0.1; vMax += span * 0.1;
   }
   const x = t => padL + (W - padL - padR) * (tMax === tMin ? 0.5 : (t - tMin) / (tMax - tMin));
   const y = v => padT + (baseY - padT) * (1 - (v - vMin) / (vMax - vMin));
@@ -1858,35 +1889,44 @@ function renderChart() {
     const seriesGeom = def.multi.map((series, j) => {
       const values = times.map((t, i) => vals[i][j]);
       const xy = times.map((t, i) => [x(t), y(values[i])]);
-      const linePath = smoothPath(xy);
-      const areaPath = `${linePath} L${xy[xy.length - 1][0].toFixed(1)},${baseY} L${xy[0][0].toFixed(1)},${baseY} Z`;
-      html += `<path d="${areaPath}" fill="url(#chartAreaM${j})"/>`;
-      html += `<path class="line" d="${linePath}" stroke="${series.color}"/>`;
+      const runs = nonzeroRuns(values, eps);
+      runs.forEach(run => {
+        const rxy = run.map(i => xy[i]);
+        if (run.length >= 2) {
+          const linePath = smoothPath(rxy);
+          const areaPath = `${linePath} L${rxy[rxy.length - 1][0].toFixed(1)},${baseY} L${rxy[0][0].toFixed(1)},${baseY} Z`;
+          html += `<path d="${areaPath}" fill="url(#chartAreaM${j})"/>`;
+          html += `<path class="line" d="${linePath}" stroke="${series.color}"/>`;
+        } else {
+          html += `<circle cx="${rxy[0][0].toFixed(1)}" cy="${rxy[0][1].toFixed(1)}" r="3.4" fill="${series.color}"/>`;
+        }
+      });
       if (n <= 90) {
         values.forEach((v, i) => {
-          if (v > 0.5) html += `<circle class="dot" cx="${xy[i][0].toFixed(1)}" cy="${xy[i][1].toFixed(1)}" r="2.6" fill="${series.color}"/>`;
+          if (Math.abs(v) >= eps) html += `<circle class="dot" cx="${xy[i][0].toFixed(1)}" cy="${xy[i][1].toFixed(1)}" r="2.6" fill="${series.color}"/>`;
         });
       }
       const vLast = values[n - 1];
-      if (vLast > 0.5) html += `<circle cx="${xy[n - 1][0].toFixed(1)}" cy="${xy[n - 1][1].toFixed(1)}" r="5.5" fill="${series.color}" stroke="var(--surface)" stroke-width="2"/>`;
+      if (Math.abs(vLast) >= eps) html += `<circle cx="${xy[n - 1][0].toFixed(1)}" cy="${xy[n - 1][1].toFixed(1)}" r="5.5" fill="${series.color}" stroke="var(--surface)" stroke-width="2"/>`;
       return { series, values, xy };
     });
     svg.innerHTML = html;
-    state.chartGeom = { multi: true, times, vals, xs, seriesGeom, series: def.multi, def, W, H, padL, padR, padT, padB, baseY, vMin, vMax, x, y, fmtV };
+    state.chartGeom = { multi: true, times, vals, xs, seriesGeom, series: def.multi, def, W, H, padL, padR, padT, padB, baseY, vMin, vMax, x, y, fmtV, eps };
 
     const lastVals = vals[n - 1];
-    const charge = lastVals[0], discharge = lastVals[1];
-    const actual = discharge > charge
-      ? (discharge > 0.5 ? `Descargando ${fmtPower(discharge)}` : "En reposo")
-      : (charge > 0.5 ? `Cargando ${fmtPower(charge)}` : "En reposo");
-    const maxCharge = Math.max(...vals.map(r => r[0]));
-    const maxDischarge = Math.max(...vals.map(r => r[1]));
-    const avg = vals.reduce((a, r) => a + (r[1] - r[0]), 0) / n;
+    const a = lastVals[0], b = lastVals[1];
+    let actual;
+    if (b > a && b >= eps) actual = `${def.multi[1].label} ${fmtPower(b)}`;
+    else if (a >= eps) actual = `${def.multi[0].label} ${fmtPower(a)}`;
+    else actual = def.idleLabel || "Sin actividad";
+    const maxVals = def.multi.map((_, j) => Math.max(...vals.map(r => r[j])));
+    const avgSigned = vals.reduce((acc, r) => {
+      return acc + (def.id === "battery" ? (r[1] - r[0]) : (r[0] - r[1]));
+    }, 0) / n;
     const stats = [
       ["Actual", actual],
-      ["Máx. carga", maxCharge > 0.5 ? fmtPower(maxCharge) : "—"],
-      ["Máx. descarga", maxDischarge > 0.5 ? fmtPower(maxDischarge) : "—"],
-      ["Media", fmtSignedPower(avg)],
+      ...def.multi.map((series, j) => [series.statLabel || `Máx. ${series.label}`, maxVals[j] >= eps ? fmtPower(maxVals[j]) : "—"]),
+      ["Media", fmtSignedPower(avgSigned)],
     ];
     $("chart-stats").innerHTML = stats.map(([label, value]) =>
       `<div class="stat-tile"><div class="stat-label">${label}</div><div class="stat-value num">${escapeHtml(value)}</div></div>`).join("");
@@ -1895,18 +1935,28 @@ function renderChart() {
 
   const values = vals.map(r => r[0]);
   const xy = times.map((t, i) => [x(t), y(values[i])]);
-  const linePath = def.linear ? linearPath(xy) : smoothPath(xy);
-  const areaPath = `${linePath} L${xy[xy.length - 1][0].toFixed(1)},${baseY} L${xy[0][0].toFixed(1)},${baseY} Z`;
-  html += `<path d="${areaPath}" fill="url(#chartArea)"/>`;
-  html += `<path class="line" d="${linePath}" stroke="${def.color}"/>`;
+  const runs = nonzeroRuns(values, eps);
+  runs.forEach(run => {
+    const rxy = run.map(i => xy[i]);
+    if (run.length >= 2) {
+      const linePath = def.linear ? linearPath(rxy) : smoothPath(rxy);
+      const areaPath = `${linePath} L${rxy[rxy.length - 1][0].toFixed(1)},${baseY} L${rxy[0][0].toFixed(1)},${baseY} Z`;
+      html += `<path d="${areaPath}" fill="url(#chartArea)"/>`;
+      html += `<path class="line" d="${linePath}" stroke="${def.color}"/>`;
+    } else {
+      html += `<circle cx="${rxy[0][0].toFixed(1)}" cy="${rxy[0][1].toFixed(1)}" r="3.4" fill="${def.color}"/>`;
+    }
+  });
   if (n <= 90) {
     values.forEach((v, i) => {
-      html += `<circle class="dot" cx="${xy[i][0].toFixed(1)}" cy="${xy[i][1].toFixed(1)}" r="2.8" fill="${def.color}"/>`;
+      if (Math.abs(v) >= eps) html += `<circle class="dot" cx="${xy[i][0].toFixed(1)}" cy="${xy[i][1].toFixed(1)}" r="2.8" fill="${def.color}"/>`;
     });
   }
-  html += `<circle cx="${xy[n - 1][0].toFixed(1)}" cy="${xy[n - 1][1].toFixed(1)}" r="5.5" fill="${def.color}" stroke="var(--surface)" stroke-width="2"/>`;
+  if (Math.abs(values[n - 1]) >= eps) {
+    html += `<circle cx="${xy[n - 1][0].toFixed(1)}" cy="${xy[n - 1][1].toFixed(1)}" r="5.5" fill="${def.color}" stroke="var(--surface)" stroke-width="2"/>`;
+  }
   svg.innerHTML = html;
-  state.chartGeom = { multi: false, times, vals, xy, def, W, H, padL, padR, padT, padB, baseY, tMin, tMax, vMin, vMax, x, y, fmtV };
+  state.chartGeom = { multi: false, times, vals, xy, def, W, H, padL, padR, padT, padB, baseY, tMin, tMax, vMin, vMax, x, y, fmtV, eps };
   const avg = values.reduce((a, v) => a + v, 0) / n;
   const stats = [
     ["Actual", fmtV(values[n - 1])],
@@ -1932,24 +1982,23 @@ $("chart").addEventListener("pointermove", ev => {
     let best = 0, bestDist = Infinity;
     g.xs.forEach((xx, i) => { const d = Math.abs(xx - gx); if (d < bestDist) { bestDist = d; best = i; } });
     const vals = g.vals[best];
-    const charge = vals[0], discharge = vals[1];
+    const a = vals[0], b = vals[1];
     px = g.xs[best];
-    const top = Math.max(charge, discharge);
-    py = g.y(top);
+    py = g.y(Math.max(a, b));
     let strong, sub;
-    if (discharge > 0.5 && discharge >= charge) {
-      strong = `Descargando ${fmtPower(discharge)}`;
-      sub = `Cargando ${fmtPower(charge)}`;
-    } else if (charge > 0.5) {
-      strong = `Cargando ${fmtPower(charge)}`;
-      sub = `Descargando ${fmtPower(discharge)}`;
+    if (b > a && b >= g.eps) {
+      strong = `${g.series[1].label} ${fmtPower(b)}`;
+      sub = `${g.series[0].label} ${fmtPower(a)}`;
+    } else if (a >= g.eps) {
+      strong = `${g.series[0].label} ${fmtPower(a)}`;
+      sub = `${g.series[1].label} ${fmtPower(b)}`;
     } else {
-      strong = "En reposo"; sub = "";
+      strong = g.def.idleLabel || "Sin actividad"; sub = "";
     }
     tipHtml = `<strong>${escapeHtml(strong)}</strong><span>${escapeHtml((sub ? sub + " · " : "") + timeFmt(g.times[best]))}</span>`;
     g.seriesGeom.forEach(sg => {
       const v = sg.values[best];
-      if (v > 0.5) {
+      if (Math.abs(v) >= g.eps) {
         const dot = document.createElementNS(ns, "circle");
         dot.setAttribute("cx", sg.xy[best][0]); dot.setAttribute("cy", sg.xy[best][1]); dot.setAttribute("r", "6");
         dot.setAttribute("fill", sg.series.color); dot.setAttribute("stroke", "var(--surface)"); dot.setAttribute("stroke-width", "2");
@@ -1964,13 +2013,15 @@ $("chart").addEventListener("pointermove", ev => {
       if (d < bestDist) { bestDist = d; best = i; }
     });
     px = g.xy[best][0]; py = g.xy[best][1];
-    const p = g.pts ? g.pts[best] : { t: g.times[best], v: g.vals[best][0] };
-    tipHtml = `<strong>${escapeHtml(g.fmtV(p.v))}</strong><span>${escapeHtml(timeFmt(p.t))}</span>`;
-    const dot = document.createElementNS(ns, "circle");
-    dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("r", "6");
-    dot.setAttribute("fill", g.def.color); dot.setAttribute("stroke", "var(--surface)"); dot.setAttribute("stroke-width", "2");
-    dot.setAttribute("class", "hover-el");
-    svg.appendChild(dot);
+    const v = g.vals[best][0];
+    tipHtml = `<strong>${escapeHtml(g.fmtV(v))}</strong><span>${escapeHtml(timeFmt(g.times[best]))}</span>`;
+    if (Math.abs(v) >= g.eps) {
+      const dot = document.createElementNS(ns, "circle");
+      dot.setAttribute("cx", px); dot.setAttribute("cy", py); dot.setAttribute("r", "6");
+      dot.setAttribute("fill", g.def.color); dot.setAttribute("stroke", "var(--surface)"); dot.setAttribute("stroke-width", "2");
+      dot.setAttribute("class", "hover-el");
+      svg.appendChild(dot);
+    }
   }
   const line = document.createElementNS(ns, "line");
   line.setAttribute("x1", px); line.setAttribute("x2", px);
